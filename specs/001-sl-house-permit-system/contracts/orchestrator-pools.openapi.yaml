@@ -1,0 +1,452 @@
+openapi: 3.1.0
+info:
+  title: Sri Lanka House Building Permit & CoC Orchestrator and Pool API
+  version: 1.0.0
+  description: >
+    Contracts between the Citizen/Officer Portal, the Central Orchestrator,
+    the 5 Institutional Google ADK Agent Pools, and Human Decision Gates.
+    No AI agent endpoint can approve, reject, sign, or issue permits/CoCs.
+
+servers:
+  - url: https://api.sl-permits.example.gov.lk/v1
+
+security:
+  - GoogleOAuth2: []
+
+paths:
+  /cases:
+    post:
+      summary: Create a new DRAFT application (Applicant or Architect)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCaseRequest'
+      responses:
+        '201':
+          description: Draft case created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseSummary'
+
+  /cases/{caseId}/intake/run-precheck:
+    post:
+      summary: Trigger Intake Pool (Completeness + Plan Pre-Check agents)
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idempotency_key]
+              properties:
+                idempotency_key: { type: string }
+      responses:
+        '202':
+          description: Intake pool job queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PoolJobReceipt'
+
+  /cases/{caseId}/submit:
+    post:
+      summary: Human Gate - Applicant confirms submission after professional signatures
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HumanSubmitGateRequest'
+      responses:
+        '200':
+          description: Transitioned to SUBMITTED -> ENTITLEMENT_CHECK or REGISTERED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseSummary'
+
+  /cases/{caseId}/handover:
+    get:
+      summary: Retrieve role-scoped human handover package for an officer gate
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+      responses:
+        '200':
+          description: Summary, evidence, cited rules, recommendation, confidence, options
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HumanHandoverPackage'
+
+  /cases/{caseId}/decisions:
+    post:
+      summary: Record mandatory HumanDecision by an authorised officer
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordHumanDecisionRequest'
+      responses:
+        '200':
+          description: Decision recorded and Orchestrator advanced state machine
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HumanDecisionResponse'
+        '422':
+          description: Missing departure rationale or invalid state guard
+
+  /cases/{caseId}/clearances/{clearanceId}/manual-response:
+    post:
+      summary: Manual fallback recording of an external agency clearance response
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+        - name: clearanceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManualClearanceResponseRequest'
+      responses:
+        '200':
+          description: Clearance updated and Orchestrator notified
+
+  /cases/{caseId}/inspections/{inspectionId}/findings:
+    post:
+      summary: Human Gate - Technical Officer or CoC Inspector records on-site findings
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+        - name: inspectionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InspectionFindingsRequest'
+      responses:
+        '200':
+          description: Inspection completed and state machine advanced
+
+  /cases/{caseId}/coc-request:
+    post:
+      summary: Applicant requests Certificate of Conformity after construction
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CocRequestPayload'
+      responses:
+        '202':
+          description: Case moved to COC_REQUESTED and Conformity Pool queued
+
+  /cases/{caseId}/renewal-request:
+    post:
+      summary: Applicant requests permit extension (work started proof required)
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenewalRequestPayload'
+      responses:
+        '202':
+          description: Case moved to RENEWAL_REQUESTED
+
+  /internal/pools/callbacks:
+    post:
+      summary: Signed internal callback from an ADK Pool Supervisor to the Orchestrator
+      security:
+        - InternalServiceHmac: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PoolCallbackEnvelope'
+      responses:
+        '200':
+          description: Result persisted idempotently and Orchestrator advanced
+
+components:
+  securitySchemes:
+    GoogleOAuth2:
+      type: oauth2
+      flows:
+        authorizationCode:
+          authorizationUrl: https://accounts.google.com/o/oauth2/v2/auth
+          tokenUrl: https://oauth2.googleapis.com/token
+          scopes:
+            openid: Identity
+            email: Email
+            profile: Profile
+    InternalServiceHmac:
+      type: apiKey
+      in: header
+      name: X-Pool-Signature
+
+  parameters:
+    CaseId:
+      name: caseId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  schemas:
+    CreateCaseRequest:
+      type: object
+      required: [authority_id, land_parcel, preferred_language]
+      properties:
+        authority_id: { type: string, format: uuid }
+        preferred_language: { type: string, enum: [si, ta, en] }
+        land_parcel:
+          type: object
+          required: [type, deed_or_instrument_no, survey_plan_no, extent_perches]
+          properties:
+            type: { type: string, enum: [private, State permit, State grant] }
+            ds_authority_id: { type: string, format: uuid, nullable: true }
+            deed_or_instrument_no: { type: string }
+            survey_plan_no: { type: string }
+            lot_no: { type: string }
+            extent_perches: { type: number }
+            ward_or_zone: { type: string }
+
+    HumanSubmitGateRequest:
+      type: object
+      required: [applicant_confirmed, architect_reg_no, architect_signed, idempotency_key]
+      properties:
+        applicant_confirmed: { type: boolean, const: true }
+        architect_reg_no: { type: string }
+        architect_signed: { type: boolean, const: true }
+        engineer_reg_no: { type: string, nullable: true }
+        engineer_signed: { type: boolean }
+        idempotency_key: { type: string }
+
+    HumanHandoverPackage:
+      type: object
+      required:
+        - case_id
+        - state
+        - gate_name
+        - summary
+        - evidence
+        - cited_rules
+        - agent_recommendation
+        - confidence_score
+        - handover_reasons
+        - available_options
+      properties:
+        case_id: { type: string, format: uuid }
+        case_ref: { type: string, nullable: true }
+        state: { type: string }
+        gate_name: { type: string }
+        ruleset_version: { type: string }
+        summary: { type: string }
+        evidence:
+          type: array
+          items:
+            type: object
+            properties:
+              document_id: { type: string, format: uuid }
+              doc_type: { type: string }
+              excerpt_or_finding: { type: string }
+        cited_rules:
+          type: array
+          items:
+            type: object
+            properties:
+              rule_id: { type: string }
+              clause: { type: string }
+              status: { type: string, enum: [PASS, FAIL, CONFLICT, MISSING, INFO] }
+        agent_recommendation: { type: string }
+        confidence_score: { type: number, minimum: 0, maximum: 1 }
+        handover_reasons:
+          type: array
+          items: { type: string }
+        available_options:
+          type: array
+          items: { type: string }
+
+    RecordHumanDecisionRequest:
+      type: object
+      required: [gate_name, decision, idempotency_key, expected_state_version]
+      properties:
+        gate_name: { type: string }
+        decision:
+          type: string
+          enum:
+            - CONFIRM_ENTITLEMENT
+            - REFUSE_ENTITLEMENT
+            - APPROVE
+            - REJECT
+            - ESCALATE
+            - REQUEST_INFO
+            - ISSUE_COC
+            - REFUSE_COC
+            - APPROVE_RENEWAL
+            - REJECT_RENEWAL
+        referenced_agent_action_id: { type: string, format: uuid, nullable: true }
+        rationale:
+          type: string
+          description: Mandatory (>=10 chars) whenever departing from agent recommendation or rejecting
+        cited_rules:
+          type: array
+          items: { type: string }
+        conditions:
+          type: array
+          items: { type: string }
+        expected_state_version: { type: integer }
+        idempotency_key: { type: string }
+
+    HumanDecisionResponse:
+      type: object
+      properties:
+        decision_id: { type: string, format: uuid }
+        new_state: { type: string }
+        departed_from_recommendation: { type: boolean }
+        permit_no: { type: string, nullable: true }
+        coc_no: { type: string, nullable: true }
+
+    ManualClearanceResponseRequest:
+      type: object
+      required: [status, response_document_id, recorded_by_notes]
+      properties:
+        status: { type: string, enum: [APPROVED, CONDITIONAL, REJECTED] }
+        response_document_id: { type: string, format: uuid }
+        conditions_text: { type: string, nullable: true }
+        recorded_by_notes: { type: string }
+
+    InspectionFindingsRequest:
+      type: object
+      required: [outcome, checklist_results, photo_document_ids, notes, idempotency_key]
+      properties:
+        outcome: { type: string, enum: [PASSED, ISSUES_FOUND, DEVIATIONS_FOUND] }
+        checklist_results: { type: object, additionalProperties: true }
+        photo_document_ids:
+          type: array
+          items: { type: string, format: uuid }
+        deviations:
+          type: array
+          items:
+            type: object
+            properties:
+              clause: { type: string }
+              expected: { type: string }
+              observed: { type: string }
+              severity: { type: string, enum: [MINOR, MAJOR] }
+        notes: { type: string }
+        idempotency_key: { type: string }
+
+    CocRequestPayload:
+      type: object
+      required: [as_built_document_ids, declaration_signed, idempotency_key]
+      properties:
+        as_built_document_ids:
+          type: array
+          items: { type: string, format: uuid }
+        declaration_signed: { type: boolean, const: true }
+        idempotency_key: { type: string }
+
+    RenewalRequestPayload:
+      type: object
+      required: [requested_extension_months, work_started_evidence_doc_ids, idempotency_key]
+      properties:
+        requested_extension_months: { type: integer, minimum: 1 }
+        work_started_evidence_doc_ids:
+          type: array
+          items: { type: string, format: uuid }
+        idempotency_key: { type: string }
+
+    PoolJobReceipt:
+      type: object
+      properties:
+        job_id: { type: string, format: uuid }
+        target_pool: { type: string }
+        status: { type: string }
+
+    CaseSummary:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        case_ref: { type: string, nullable: true }
+        state: { type: string }
+        current_pool: { type: string }
+        ruleset_version: { type: string }
+        state_version: { type: integer }
+
+    PoolCallbackEnvelope:
+      type: object
+      required:
+        - job_id
+        - case_id
+        - pool
+        - idempotency_key
+        - ruleset_version
+        - agent_actions
+        - handover_required
+        - next_suggested_state
+      properties:
+        job_id: { type: string, format: uuid }
+        case_id: { type: string, format: uuid }
+        pool:
+          type: string
+          enum: [INTAKE, DIVISIONAL_SECRETARIAT, LA_PERMIT, UDA_ESCALATION, CONFORMITY]
+        idempotency_key: { type: string }
+        ruleset_version: { type: string }
+        handover_required: { type: boolean }
+        handover_reasons:
+          type: array
+          items:
+            type: string
+            enum:
+              - STATUTORY_DECISION_REQUIRED
+              - SITE_INSPECTION_REQUIRED
+              - CONFIDENCE_BELOW_THRESHOLD
+              - RULE_CONFLICT_OR_MISSING
+              - OUTSIDE_CONFIGURATION
+              - APPLICANT_APPEAL_OR_DISPUTE
+              - SUSPECTED_TAMPERING_OR_IDENTITY_MISMATCH
+        next_suggested_state: { type: string }
+        recommendation: { type: string }
+        aggregate_confidence: { type: number, minimum: 0, maximum: 1 }
+        agent_actions:
+          type: array
+          items:
+            type: object
+            required: [agent_name, outputs, confidence_score, citations]
+            properties:
+              agent_name: { type: string }
+              agent_version: { type: string }
+              model_id: { type: string }
+              outputs: { type: object, additionalProperties: true }
+              confidence_score: { type: number, minimum: 0, maximum: 1 }
+              citations:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    rule_id: { type: string }
+                    clause: { type: string }
+                    document_id: { type: string }
+                    excerpt: { type: string }
