@@ -1,0 +1,17 @@
+.env
+*.log
+.DS_Store
+# backend
+backend/.venv/
+backend/.pytest_cache/
+backend/.ruff_cache/
+backend/.mypy_cache/
+backend/.workspace_mock/
+backend/*.db
+__pycache__/
+*.pyc
+# frontend
+frontend/node_modules/
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/

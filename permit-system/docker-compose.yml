@@ -1,0 +1,66 @@
+# Sri Lanka House Building Permit & CoC system - local stack.
+# Pools run as independent ARQ worker deployments, each reading only its own queue (Constitution: pool isolation).
+x-backend: &backend
+  build: ./backend
+  env_file: [.env]
+  environment: &backend-env
+    DATABASE_URL: postgresql+psycopg://permit:permit@postgres:5432/permit
+    REDIS_URL: redis://redis:6379/0
+    ORCHESTRATOR_URL: http://backend:8000
+    GOOGLE_GENAI_USE_VERTEXAI: "FALSE"
+    WORKSPACE_MOCK_DIR: /data/workspace  # shared 'Drive/Gmail' for the mock adapter (API + all pool workers)
+  volumes: [workspace:/data/workspace]
+  depends_on:
+    migrate: { condition: service_completed_successfully }
+    redis: { condition: service_started }
+
+services:
+  postgres:
+    image: postgres:16
+    environment: { POSTGRES_USER: permit, POSTGRES_PASSWORD: permit, POSTGRES_DB: permit }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U permit"], interval: 5s, retries: 10 }
+    ports: ["5432:5432"]
+
+  redis:
+    image: redis:7
+    ports: ["6379:6379"]
+
+  migrate:
+    build: ./backend
+    env_file: [.env]
+    environment: *backend-env
+    depends_on: { postgres: { condition: service_healthy } }
+    command: sh -c "alembic upgrade head && python -m src.domain.seed_sample_ruleset"
+
+  backend:
+    <<: *backend
+    ports: ["8000:8000"]
+
+  pool-intake:
+    <<: *backend
+    command: arq src.pools.intake.worker.WorkerSettings
+  pool-ds:
+    <<: *backend
+    command: arq src.pools.divisional_secretariat.worker.WorkerSettings
+  pool-la-permit:
+    <<: *backend
+    command: arq src.pools.la_permit.worker.WorkerSettings
+  pool-uda:
+    <<: *backend
+    command: arq src.pools.uda_escalation.worker.WorkerSettings
+  pool-coc:
+    <<: *backend
+    command: arq src.pools.conformity.worker.WorkerSettings
+  scheduler:
+    <<: *backend
+    command: arq src.orchestrator.scheduler.SchedulerSettings
+
+  frontend:
+    build: ./frontend
+    depends_on: [backend]
+    ports: ["8080:80"]
+
+volumes:
+  pgdata:
+  workspace:
