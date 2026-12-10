@@ -1,0 +1,24 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "buildconnect-rag"
+version = "0.1.0"
+description = "Independent regulatory retrieval module for BuildConnect"
+requires-python = ">=3.12"
+dependencies = [
+  "chromadb>=1.0.0",
+  "google-genai>=1.0.0",
+  "pydantic>=2.7",
+  "pymupdf>=1.24",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8.0"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["buildconnect_rag"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
