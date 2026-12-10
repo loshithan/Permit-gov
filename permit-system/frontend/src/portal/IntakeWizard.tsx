@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { endpoints } from '../api/endpoints'
 import { newIdempotencyKey } from '../api/client'
-import type { Authority, ChecklistResponse, Lang } from '../api/types'
+import type { Authority, CaseDetail, ChecklistResponse, Lang } from '../api/types'
 import { enumLabel } from '../shared/format'
 import { ErrorBanner, Field, InfoBanner, Loading, useAsync } from '../shared/ui'
 import FileInput from '../shared/FileInput'
@@ -21,9 +21,9 @@ import {
   type Values,
 } from './applicationForm'
 import { OCR_SOURCES, applyOcr, dropFlagsFrom, failureFlags, ocrMime, type OcrFlag, type OcrStatus } from './ocr'
-const DRAWING_KINDS = ['ARCHITECTURAL', 'STRUCTURAL', 'SITE_PLAN']
 const NON_LA_TYPES = ['DIVISIONAL_SECRETARIAT', 'UDA', 'CLEARANCE_AGENCY']
-const STEPS = ['details', 'documents', 'drawings', 'precheck', 'submit'] as const
+// The application form carries everything (documents and drawings are uploaded from it), so only three steps remain.
+const STEPS = ['details', 'precheck', 'submit'] as const
 const FORM_KEY = 'application-form'
 
 function authorityName(a: Authority, lang: string): string {
@@ -64,28 +64,25 @@ export default function IntakeWizard({ caseId: initialCaseId, onExit, onSubmitte
     valuesRef.current = values
   }, [values])
 
-  // ---- step 1: documents ----
+  // ---- documents the authority still needs beyond what the form collected ----
   const [checklist, setChecklist] = useState<ChecklistResponse | null>(null)
   const [checklistError, setChecklistError] = useState<unknown>(null)
   const [uploaded, setUploaded] = useState<Record<string, string[]>>({})
 
-  // ---- step 2: drawings ----
-  const [drawingKind, setDrawingKind] = useState(DRAWING_KINDS[0])
-  const [drawingFile, setDrawingFile] = useState<File | null>(null)
+  // ---- professional sign-off (from the form; editable on the submit step) ----
   const [archReg, setArchReg] = useState('')
   const [archSigned, setArchSigned] = useState(false)
   const [engReg, setEngReg] = useState('')
   const [engSigned, setEngSigned] = useState(false)
-  const [metrics, setMetrics] = useState({ floor_area_sqm: '', storeys: '', height_m: '', plot_coverage_pct: '', front: '', rear: '', left: '', right: '' })
   const [drawings, setDrawings] = useState<string[]>([])
 
-  // ---- step 3: precheck ----
+  // ---- step 1: precheck ----
   const [receiptStatus, setReceiptStatus] = useState<string | null>(null)
   const [precheckRun, setPrecheckRun] = useState(false)
   const [findings, setFindings] = useState<{ agent: string; summary: string }[]>([])
   const precheckKey = useRef(newIdempotencyKey())
 
-  // ---- step 4: submit ----
+  // ---- step 2: submit ----
   const [confirmed, setConfirmed] = useState(false)
   const submitKey = useRef(newIdempotencyKey())
 
@@ -227,21 +224,19 @@ export default function IntakeWizard({ caseId: initialCaseId, onExit, onSubmitte
         id = (await endpoints.createCase(buildCreateCaseRequest(values, lang))).id
         setCaseId(id)
       }
-      // Hand the professional sign-off and declared measurements on to the later steps.
+      // Carry the professional sign-off over to the submit step.
       setArchReg(values.qpReg.trim())
       setArchSigned(values.qpSigned === 'true')
       setEngReg(values.seName.trim() ? values.seReg.trim() : '')
       setEngSigned(values.seName.trim() ? values.seSigned === 'true' : false)
-      setMetrics({
-        floor_area_sqm: values.floorArea, storeys: values.floors, height_m: values.height, plot_coverage_pct: values.plotCov,
-        front: values.bdFront, rear: values.bdRear, left: values.bdLeft, right: values.bdRight,
-      })
 
+      const filed = new Set(Object.entries(uploaded).filter(([, names]) => names.length).map(([type]) => type))
       if (!doneRef.current.has(FORM_KEY)) {
         const record = new File([JSON.stringify(buildApplicationRecord(values, files, ocr), null, 2)], 'application-form.json', { type: 'application/json' })
         await endpoints.uploadDocument(id, 'APPLICATION_FORM', record)
         setUploaded((u) => ({ ...u, APPLICATION_FORM: [...(u.APPLICATION_FORM ?? []), record.name] }))
         markDone(FORM_KEY)
+        filed.add('APPLICATION_FORM')
       }
       for (const it of uploadItems) {
         if (doneRef.current.has(it.key)) continue
@@ -253,8 +248,15 @@ export default function IntakeWizard({ caseId: initialCaseId, onExit, onSubmitte
           setUploaded((u) => ({ ...u, [it.docType as string]: [...(u[it.docType as string] ?? []), it.file.name] }))
         }
         markDone(it.key)
+        if (it.kind === 'document') filed.add(it.docType as string)
       }
+
+      // Anything the authority's checklist still needs is requested on the pre-check step; otherwise run the pre-check now.
+      const cl = await endpoints.checklist(id, lang)
+      setChecklist(cl)
+      const stillMissing = cl.items.some((i) => i.mandatory && !filed.has(i.doc_type))
       setStep(1)
+      if (!stillMissing && !precheckRun) await startPrecheck(id)
     })
 
   const uploadDoc = (docType: string, file: File | null) => {
@@ -265,50 +267,45 @@ export default function IntakeWizard({ caseId: initialCaseId, onExit, onSubmitte
     })
   }
 
-  const num = (s: string) => (s.trim() === '' ? null : Number(s))
   const signatureOk = !!archReg.trim() && archSigned
-  const uploadDrawing = () =>
-    run(async () => {
-      if (!caseId || !drawingFile) return
-      await endpoints.uploadDrawing(caseId, drawingFile, {
-        drawing_kind: drawingKind,
-        architect_reg_no: archReg.trim(),
-        architect_signed: archSigned,
-        engineer_reg_no: engReg.trim() || null,
-        engineer_signed: engSigned,
-        declared_metrics: {
-          floor_area_sqm: num(metrics.floor_area_sqm),
-          storeys: num(metrics.storeys),
-          height_m: num(metrics.height_m),
-          plot_coverage_pct: num(metrics.plot_coverage_pct),
-          setbacks_m: { front: num(metrics.front), rear: num(metrics.rear), left: num(metrics.left), right: num(metrics.right) },
-        },
-      })
-      setDrawings((d) => [...d, `${enumLabel(t, 'drawingKind', drawingKind)}: ${drawingFile.name}`])
-      setDrawingFile(null)
-    })
 
+  const startPrecheck = async (id: string) => {
+    const r = await endpoints.runPrecheck(id, precheckKey.current)
+    setReceiptStatus(r.status ?? 'QUEUED')
+    setPrecheckRun(true)
+  }
   const runPrecheck = () =>
     run(async () => {
-      if (!caseId) return
-      const r = await endpoints.runPrecheck(caseId, precheckKey.current)
-      setReceiptStatus(r.status ?? 'QUEUED')
-      setPrecheckRun(true)
+      if (caseId) await startPrecheck(caseId)
     })
 
+  const toFindings = (d: CaseDetail) =>
+    (d.timeline ?? [])
+      .filter((e) => e.agent_name)
+      .map((e) => ({ agent: e.agent_name as string, summary: e.summary ?? e.recommendation ?? '' }))
   const refreshFindings = () =>
     run(async () => {
-      if (!caseId) return
-      const d = await endpoints.caseDetail(caseId)
-      setFindings(
-        (d.timeline ?? [])
-          .filter((e) => e.agent_name)
-          .map((e) => ({ agent: e.agent_name as string, summary: e.summary ?? e.recommendation ?? '' })),
-      )
+      if (caseId) setFindings(toFindings(await endpoints.caseDetail(caseId)))
     })
 
+  // The pre-check runs asynchronously: poll briefly for its findings once it has been queued.
+  useEffect(() => {
+    if (step !== 1 || !precheckRun || !caseId || findings.length > 0) return
+    let ticks = 0
+    const timer = setInterval(() => {
+      ticks += 1
+      endpoints
+        .caseDetail(caseId)
+        .then((d) => setFindings(toFindings(d)))
+        .catch(() => undefined)
+      if (ticks >= 10) clearInterval(timer)
+    }, 3000)
+    return () => clearInterval(timer)
+  }, [step, precheckRun, caseId, findings.length])
+
   const mandatoryMissing = (checklist?.items ?? []).filter((i) => i.mandatory && !uploaded[i.doc_type]?.length)
-  const hasDrawing = drawings.length > 0
+  // A resumed draft may already hold its drawings on the server (the server enforces it at submit).
+  const hasDrawing = drawings.length > 0 || !!initialCaseId
   const gateOk = confirmed && signatureOk && hasDrawing && precheckRun && mandatoryMissing.length === 0 && (!engReg.trim() || engSigned)
 
   const submit = () =>
@@ -414,111 +411,32 @@ export default function IntakeWizard({ caseId: initialCaseId, onExit, onSubmitte
       )}
 
       {step === 1 && (
-        <section className="card space-y-3" data-testid="step-documents">
-          <h2 className="font-semibold">{t('intake.checklistTitle')}</h2>
+        <section className="card space-y-3" data-testid="step-precheck">
+          <h2 className="font-semibold">{t('intake.precheckTitle')}</h2>
           <ErrorBanner error={checklistError} />
-          {!checklist && !checklistError && <Loading />}
           {checklist?.fee_note && (
             <p className="rounded bg-slate-50 px-3 py-2 text-sm" data-testid="fee-note">
               <strong>{t('intake.feeNote')}:</strong> {checklist.fee_note}
             </p>
           )}
-          {checklist?.ruleset_version && (
-            <p className="text-xs text-slate-500">
-              {t('common.ruleset')} {checklist.ruleset_version}
-            </p>
+          {mandatoryMissing.length > 0 && (
+            <div className="space-y-2 rounded border border-amber-300 bg-amber-50 p-3" data-testid="missing-documents">
+              <p className="text-sm font-semibold text-amber-900">{t('intake.form.missingTitle')}</p>
+              <ul className="space-y-3">
+                {mandatoryMissing.map((item) => (
+                  <li key={item.doc_type} data-testid="checklist-item">
+                    <p className="text-sm">
+                      <strong>{enumLabel(t, 'docType', item.doc_type)}</strong> — {item.description}
+                    </p>
+                    <FileInput disabled={busy} onFile={(f) => uploadDoc(item.doc_type, f)} testId={`upload-${item.doc_type}`} />
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
-          <ul className="space-y-3">
-            {(checklist?.items ?? []).map((item) => (
-              <li key={item.doc_type} className="rounded border border-slate-200 p-3" data-testid="checklist-item">
-                <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <strong>{enumLabel(t, 'docType', item.doc_type)}</strong>
-                  <span className={`badge ${item.mandatory ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-700'}`}>
-                    {item.mandatory ? t('intake.mandatory') : t('intake.optional')}
-                  </span>
-                  {uploaded[item.doc_type]?.length ? <span className="badge bg-green-100 text-green-800">{t('intake.uploaded')}</span> : null}
-                </div>
-                <p className="mb-2 text-sm text-slate-600">{item.description}</p>
-                <FileInput disabled={busy} onFile={(f) => uploadDoc(item.doc_type, f)} testId={`upload-${item.doc_type}`} />
-                {uploaded[item.doc_type]?.map((n, i) => (
-                  <p key={i} className="mt-1 text-xs text-slate-600">
-                    {n}
-                  </p>
-                ))}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {step === 2 && (
-        <section className="card space-y-3" data-testid="step-drawings">
-          <h2 className="font-semibold">{t('intake.drawingsTitle')}</h2>
-          <div className="grid gap-3 md:grid-cols-2">
-            <Field label={t('intake.drawingKind')} htmlFor="drawing-kind">
-              <select id="drawing-kind" className="input" value={drawingKind} onChange={(e) => setDrawingKind(e.target.value)}>
-                {DRAWING_KINDS.map((k) => (
-                  <option key={k} value={k}>
-                    {enumLabel(t, 'drawingKind', k)}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label={t('intake.drawingFile')}>
-              <FileInput onFile={setDrawingFile} testId="upload-drawing" />
-            </Field>
-            <Field label={t('intake.architectRegNo')} htmlFor="arch-reg">
-              <input id="arch-reg" className="input" value={archReg} onChange={(e) => setArchReg(e.target.value)} />
-            </Field>
-            <label className="flex items-center gap-2 self-end text-sm">
-              <input type="checkbox" checked={archSigned} onChange={(e) => setArchSigned(e.target.checked)} />
-              {t('intake.architectSigned')}
-            </label>
-            <Field label={t('intake.engineerRegNo')} htmlFor="eng-reg">
-              <input id="eng-reg" className="input" value={engReg} onChange={(e) => setEngReg(e.target.value)} />
-            </Field>
-            <label className="flex items-center gap-2 self-end text-sm">
-              <input type="checkbox" checked={engSigned} onChange={(e) => setEngSigned(e.target.checked)} />
-              {t('intake.engineerSigned')}
-            </label>
-          </div>
-          <fieldset className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <legend className="label">{t('intake.declaredMetrics')}</legend>
-            {(
-              [
-                ['floor_area_sqm', 'intake.metric.floorArea'],
-                ['storeys', 'intake.metric.storeys'],
-                ['height_m', 'intake.metric.height'],
-                ['plot_coverage_pct', 'intake.metric.coverage'],
-                ['front', 'intake.metric.front'],
-                ['rear', 'intake.metric.rear'],
-                ['left', 'intake.metric.left'],
-                ['right', 'intake.metric.right'],
-              ] as const
-            ).map(([k, label]) => (
-              <Field key={k} label={t(label)} htmlFor={`m-${k}`}>
-                <input id={`m-${k}`} type="number" min="0" step="any" className="input" value={metrics[k]} onChange={(e) => setMetrics({ ...metrics, [k]: e.target.value })} />
-              </Field>
-            ))}
-          </fieldset>
-          {!signatureOk && <p className="text-xs text-amber-700">{t('intake.signatureRequired')}</p>}
-          <button type="button" className="btn btn-primary" disabled={busy || !drawingFile || !signatureOk} onClick={() => void uploadDrawing()} data-testid="upload-drawing-button">
-            {t('intake.uploadDrawing')}
-          </button>
-          <ul className="list-disc pl-5 text-sm">
-            {drawings.map((d, i) => (
-              <li key={i}>{d}</li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {step === 3 && (
-        <section className="card space-y-3" data-testid="step-precheck">
-          <h2 className="font-semibold">{t('intake.precheckTitle')}</h2>
           <p className="text-sm text-slate-600">{t('intake.precheckHelp')}</p>
-          <div className="flex gap-2">
-            <button type="button" className="btn btn-primary" disabled={busy || precheckRun} onClick={() => void runPrecheck()} data-testid="run-precheck">
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn btn-primary" disabled={busy || precheckRun || mandatoryMissing.length > 0} onClick={() => void runPrecheck()} data-testid="run-precheck">
               {t('intake.runPrecheck')}
             </button>
             {precheckRun && (
@@ -535,10 +453,15 @@ export default function IntakeWizard({ caseId: initialCaseId, onExit, onSubmitte
               </li>
             ))}
           </ul>
+          <div className="flex justify-end">
+            <button type="button" className="btn btn-primary" disabled={!precheckRun} onClick={() => setStep(2)} data-testid="continue-to-submit">
+              {t('intake.form.continueSubmit')}
+            </button>
+          </div>
         </section>
       )}
 
-      {step === 4 && (
+      {step === 2 && (
         <section className="card space-y-3" data-testid="step-submit">
           <h2 className="font-semibold">{t('intake.submitTitle')}</h2>
           <ul className="space-y-1 text-sm">
@@ -547,10 +470,24 @@ export default function IntakeWizard({ caseId: initialCaseId, onExit, onSubmitte
             <GateItem ok={signatureOk} label={t('intake.gate.signature')} />
             <GateItem ok={precheckRun} label={t('intake.gate.precheck')} />
           </ul>
-          <p className="text-sm text-slate-600">
-            {t('intake.professional')}: {archReg || '—'}
-            {engReg && ` / ${engReg}`}
-          </p>
+          <fieldset className="grid gap-3 md:grid-cols-2">
+            <legend className="label">{t('intake.professional')}</legend>
+            <Field label={t('intake.architectRegNo')} htmlFor="arch-reg">
+              <input id="arch-reg" className="input" value={archReg} onChange={(e) => setArchReg(e.target.value)} />
+            </Field>
+            <label className="flex items-center gap-2 self-end text-sm">
+              <input type="checkbox" checked={archSigned} onChange={(e) => setArchSigned(e.target.checked)} />
+              {t('intake.architectSigned')}
+            </label>
+            <Field label={t('intake.engineerRegNo')} htmlFor="eng-reg">
+              <input id="eng-reg" className="input" value={engReg} onChange={(e) => setEngReg(e.target.value)} />
+            </Field>
+            <label className="flex items-center gap-2 self-end text-sm">
+              <input type="checkbox" checked={engSigned} onChange={(e) => setEngSigned(e.target.checked)} />
+              {t('intake.engineerSigned')}
+            </label>
+          </fieldset>
+          {!signatureOk && <p className="text-xs text-amber-700">{t('intake.signatureRequired')}</p>}
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} data-testid="applicant-confirm" />
             {t('intake.confirmStatement')}

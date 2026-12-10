@@ -73,13 +73,16 @@ test.describe('Applicant intake is trilingual', () => {
       await expect(page.getByTestId('application-summary')).toBeVisible()
       await page.getByTestId('create-case').click()
 
-      // Checklist arrives in the chosen language (server-localised); the form's uploads already satisfy part of it.
-      await expect(page.getByTestId('step-documents')).toBeVisible()
-      await expect(page.getByRole('heading', { name: tr(lng, 'intake.checklistTitle') })).toBeVisible()
+      // Saving goes straight to the pre-check. This form attached no deed/ID/etc., so the authority's checklist
+      // asks for the missing documents there (server-localised).
+      await expect(page.getByTestId('step-precheck')).toBeVisible()
+      await expect(page.getByRole('heading', { name: tr(lng, 'intake.precheckTitle') })).toBeVisible()
+      await expect(page.getByTestId('missing-documents')).toBeVisible()
       await expect(page.getByTestId('checklist-item').first()).toBeVisible()
 
-      // Submit gate stays closed until all mandatory documents, a signed drawing and the pre-check are done.
-      await page.getByRole('button', { name: new RegExp(`5\\. ${tr(lng, 'intake.step.submit')}`) }).click()
+      // Only three steps remain: form, pre-check, submit. The gate stays closed until documents and pre-check are done.
+      await expect(page.getByRole('button', { name: /^\d\. / })).toHaveCount(3)
+      await page.getByRole('button', { name: new RegExp(`3\\. ${tr(lng, 'intake.step.submit')}`) }).click()
       await expect(page.getByTestId('submit-case')).toBeDisabled()
     })
   }
@@ -109,27 +112,52 @@ test.describe('Applicant intake is trilingual', () => {
     await expect(page.getByTestId('fee-table')).toContainText('LKR 3,419.00')
   })
 
-  test('drawing upload requires architect registration number and signature confirmation', async ({ page }) => {
+  test('there are no documents or drawings tabs; sign-off from the form is carried to the submit step', async ({ page }) => {
     await login(page, 'applicant@example.lk')
     await page.getByTestId('new-application').click()
-    await fillApplication(page, `draw-${Date.now()}`)
+    await fillApplication(page, `signoff-${Date.now()}`)
     await page.getByTestId('review-application').click()
     await page.getByTestId('create-case').click()
-    await expect(page.getByTestId('step-documents')).toBeVisible()
-    await page.getByRole('button', { name: new RegExp(`3\\. ${tr('en', 'intake.step.drawings')}`) }).click()
+    await expect(page.getByTestId('step-precheck')).toBeVisible()
+    await expect(page.getByRole('button', { name: new RegExp(tr('en', 'intake.step.documents')) })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: new RegExp(tr('en', 'intake.step.drawings')) })).toHaveCount(0)
 
-    // The qualified person's registration number and signature are carried over from the form.
+    await page.getByRole('button', { name: new RegExp(`3\\. ${tr('en', 'intake.step.submit')}`) }).click()
     await expect(page.locator('#arch-reg')).toHaveValue('ARCH-1234')
-    await page.getByTestId('upload-drawing').setInputFiles({ name: 'plan2.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 e2e') })
-    const upload = page.getByTestId('upload-drawing-button')
-    await expect(upload).toBeEnabled()
+    await expect(page.getByLabel(tr('en', 'intake.architectSigned'))).toBeChecked()
+    // The signed drawing came from the form's plans upload.
+    await expect(page.getByText(tr('en', 'intake.gate.drawing'))).toContainText('✓')
     await page.locator('#arch-reg').fill('')
-    await expect(upload).toBeDisabled()
-    await page.locator('#arch-reg').fill('ARCH-1234')
-    await page.getByLabel(tr('en', 'intake.architectSigned')).uncheck()
-    await expect(upload).toBeDisabled()
-    await page.getByLabel(tr('en', 'intake.architectSigned')).check()
-    await expect(upload).toBeEnabled()
+    await expect(page.getByText(tr('en', 'intake.gate.signature'))).toContainText('✗')
+  })
+
+  test('complete application: save -> pre-check -> submit', async ({ page }) => {
+    await login(page, 'applicant@example.lk')
+    await page.getByTestId('new-application').click()
+    const pdf = { name: 'doc.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 e2e') }
+    await fillApplication(page, `full-${Date.now()}`)
+    await page.locator('#f-zone').fill('RES-1')
+    await page.locator('#f-height').fill('5')
+    // One storey / 80 sq.m keeps this below the ruleset's chartered-engineer threshold.
+    await page.locator('#f-floors').fill('1')
+    await page.locator('#f-floorArea').fill('80')
+    await page.locator('input[name="rateClear"][value="Yes"]').check({ force: true })
+    for (const id of ['deed', 'nicScan', 'locMap', 'applDecl', 'surveyPlan', 'rateFile']) await page.getByTestId(`file-${id}`).setInputFiles(pdf)
+    await page.getByTestId('review-application').click()
+    await page.getByTestId('create-case').click()
+
+    // Everything the checklist needs was uploaded from the form: no extra document requests, pre-check starts by itself.
+    await expect(page.getByTestId('step-precheck')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByTestId('missing-documents')).toHaveCount(0)
+    await expect(page.getByTestId('continue-to-submit')).toBeEnabled()
+    await page.getByTestId('continue-to-submit').click()
+
+    await expect(page.getByTestId('step-submit')).toBeVisible()
+    await expect(page.getByTestId('submit-case')).toBeDisabled() // not until the applicant confirms
+    await page.getByTestId('applicant-confirm').check()
+    await expect(page.getByTestId('submit-case')).toBeEnabled()
+    await page.getByTestId('submit-case').click()
+    await expect(page.getByTestId('state-badge').first()).toBeVisible({ timeout: 30_000 })
   })
 })
 
