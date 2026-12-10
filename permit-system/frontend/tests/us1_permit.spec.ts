@@ -133,6 +133,97 @@ test.describe('Applicant intake is trilingual', () => {
   })
 })
 
+const png = { name: 'nic.png', mimeType: 'image/png', buffer: Buffer.from('89504e470d0a1a0a', 'hex') }
+const ocrJson = (docType: string, fields: Record<string, [string | null, number]>) => ({
+  doc_type: docType,
+  model_id: 'mock',
+  legibility: 0.9,
+  fields: Object.fromEntries(Object.entries(fields).map(([k, [value, confidence]]) => [k, { value, confidence }])),
+})
+
+test.describe('OCR autofill from uploaded documents', () => {
+  test('auto-fills confident fields and highlights the rest for manual entry', async ({ page }) => {
+    await page.route('**/api/v1/ocr/extract', (route) =>
+      route.fulfill({ json: ocrJson('NIC', { full_name: ['Nimal Perera', 0.97], nic: ['90123456?V', 0.4], address: [null, 0] }) }),
+    )
+    await login(page, 'applicant@example.lk')
+    await page.getByTestId('new-application').click()
+    await page.getByTestId('file-nicScan').setInputFiles(png)
+
+    await expect(page.locator('#f-fullName')).toHaveValue('Nimal Perera')
+    await expect(page.getByTestId('ocr-auto-fullName')).toBeVisible()
+    await expect(page.getByTestId('ocr-status-nicScan')).toContainText('1')
+
+    // Not sure -> left empty and highlighted; the model's guess is offered but not applied.
+    await expect(page.locator('#f-nic')).toHaveValue('')
+    await expect(page.getByTestId('ocr-manual-nic')).toContainText(tr('en', 'intake.form.ocr.guess').replace('{{value}}', '90123456?V'))
+    await expect(page.getByTestId('ocr-manual-corrAddr')).toBeVisible()
+
+    // Typing clears the highlight.
+    await page.locator('#f-nic').fill('901234567V')
+    await expect(page.getByTestId('ocr-manual-nic')).toHaveCount(0)
+  })
+
+  test('never overwrites typed values and flags a conflict', async ({ page }) => {
+    await page.route('**/api/v1/ocr/extract', (route) => route.fulfill({ json: ocrJson('NIC', { full_name: ['Other Person', 0.99], nic: ['901234567V', 0.99], address: ['1 Road', 0.9] }) }))
+    await login(page, 'applicant@example.lk')
+    await page.getByTestId('new-application').click()
+    await page.locator('#f-fullName').fill('Typed Name')
+    await page.getByTestId('file-nicScan').setInputFiles(png)
+
+    await expect(page.locator('#f-nic')).toHaveValue('901234567V')
+    await expect(page.locator('#f-fullName')).toHaveValue('Typed Name')
+    const conflict = page.getByTestId('ocr-conflict-fullName')
+    await expect(conflict).toContainText('Other Person')
+    await conflict.getByRole('button').click()
+    await expect(page.locator('#f-fullName')).toHaveValue('Other Person')
+    await expect(page.getByTestId('ocr-conflict-fullName')).toHaveCount(0)
+  })
+
+  test('falls back to manual entry when OCR is unavailable', async ({ page }) => {
+    await page.route('**/api/v1/ocr/extract', (route) =>
+      route.fulfill({ status: 503, json: { detail: { code: 'OCR_UNAVAILABLE', message: 'automatic reading is unavailable' } } }),
+    )
+    await login(page, 'applicant@example.lk')
+    await page.getByTestId('new-application').click()
+    await page.getByTestId('file-nicScan').setInputFiles(png)
+    await expect(page.getByTestId('ocr-status-nicScan')).toContainText(tr('en', 'intake.form.ocr.failed'))
+    for (const id of ['fullName', 'nic', 'corrAddr']) await expect(page.getByTestId(`ocr-manual-${id}`)).toBeVisible()
+    // The applicant can still complete the field by hand.
+    await page.locator('#f-fullName').fill('By Hand')
+    await expect(page.getByTestId('ocr-manual-fullName')).toHaveCount(0)
+  })
+
+  test('file types OCR cannot read are not sent to the model', async ({ page }) => {
+    let called = false
+    await page.route('**/api/v1/ocr/extract', (route) => {
+      called = true
+      return route.fulfill({ json: ocrJson('DEED', {}) })
+    })
+    await login(page, 'applicant@example.lk')
+    await page.getByTestId('new-application').click()
+    await page.getByTestId('file-deed').setInputFiles({ name: 'deed.dwg', mimeType: 'application/octet-stream', buffer: Buffer.from('x') })
+    await expect(page.getByTestId('ocr-status-deed')).toContainText(tr('en', 'intake.form.ocr.unsupported'))
+    await expect(page.getByTestId('ocr-manual-deedNo')).toBeVisible()
+    expect(called).toBe(false)
+  })
+
+  test('survey plan reading fills the site and survey fields', async ({ page }) => {
+    await page.route('**/api/v1/ocr/extract', (route) =>
+      route.fulfill({ json: ocrJson('SURVEY_PLAN', { survey_plan_no: ['4521/2019', 0.98], lot_no: ['7', 0.95], extent_perches: ['52.5', 0.95], surveyor_name: ['T. R. Fernando', 0.9], survey_date: ['2019-03-14', 0.9], gn_division: [null, 0] }) }),
+    )
+    await login(page, 'applicant@example.lk')
+    await page.getByTestId('new-application').click()
+    await page.locator('input[name="subdiv"][value="No"]').check({ force: true })
+    await page.getByTestId('file-surveyPlan').setInputFiles(png)
+    await expect(page.locator('#f-surveyNo')).toHaveValue('4521/2019')
+    await expect(page.locator('#f-landSize')).toHaveValue('52.5')
+    await expect(page.locator('#f-surveyor')).toHaveValue('T. R. Fernando')
+    await expect(page.locator('#f-surveyDate')).toHaveValue('2019-03-14')
+    await expect(page.getByTestId('ocr-manual-gnDiv')).toBeVisible()
+  })
+})
+
 test.describe('Officer departure-reason gate', () => {
   test('LA authorised officer cannot depart from the recommendation without a >=10 char rationale', async ({ page }) => {
     await login(page, 'la.auth@example.lk')

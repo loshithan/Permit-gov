@@ -474,7 +474,12 @@ export function buildDrawingMeta(v: Values, kind: string): Omit<DrawingUpload, '
 }
 
 /** Machine-readable copy of the whole application, filed as the APPLICATION_FORM document. */
-export function buildApplicationRecord(v: Values, files: Files): Record<string, unknown> {
+export function buildApplicationRecord(
+  v: Values,
+  files: Files,
+  /** OCR provenance still on the form: which fields were read from which document, and which still needed manual entry. */
+  ocr: Record<string, { status: string; docType: string; confidence?: number }> = {},
+): Record<string, unknown> {
   const application: Record<string, Record<string, string>> = {}
   for (const s of SECTIONS) {
     const rows: Record<string, string> = {}
@@ -487,7 +492,9 @@ export function buildApplicationRecord(v: Values, files: Files): Record<string, 
   }
   const attachments: Record<string, string[]> = {}
   for (const f of ALL_FIELDS) if (f.type === 'file' && isVisible(f, v) && files[f.id]?.length) attachments[f.id] = files[f.id].map((x) => x.name)
-  return { form: 'building-application', version: 1, application, attachments, fee_estimate_lkr: feeFor(v) }
+  const ocrFields: Record<string, { status: string; document: string; confidence?: number }> = {}
+  for (const [id, f] of Object.entries(ocr)) ocrFields[id] = { status: f.status, document: f.docType, confidence: f.confidence }
+  return { form: 'building-application', version: 1, application, attachments, ocr: ocrFields, fee_estimate_lkr: feeFor(v) }
 }
 
 export function fieldById(id: string): Field | undefined {

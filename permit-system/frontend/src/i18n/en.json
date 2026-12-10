@@ -303,6 +303,19 @@
       "feeTransport": "Transport (km × LKR 100)",
       "feeTotal": "Total payable",
       "feeEstimateNote": "This is an estimate. The fee confirmed by the authority is shown in the documents step.",
+      "ocr": {
+        "reading": "Reading the document…",
+        "failed": "Could not read this document automatically. Please enter the details manually.",
+        "unsupported": "This file type can't be read automatically. Please enter the details manually.",
+        "filled": "{{count}} field(s) filled automatically — please verify them.",
+        "none": "No fields could be read reliably — manual entry needed.",
+        "auto": "Auto-filled from {{source}} — please verify",
+        "manual": "Manual entry needed — not read reliably from {{source}}",
+        "guess": "Best guess: “{{value}}”",
+        "useGuess": "Use this",
+        "conflict": "{{source}} shows “{{value}}”, which differs from your entry",
+        "source": { "NIC": "your NIC scan", "DEED": "your deed", "SURVEY_PLAN": "your survey plan" }
+      },
       "err": {
         "required": "This field is required",
         "choose": "Please choose an option",

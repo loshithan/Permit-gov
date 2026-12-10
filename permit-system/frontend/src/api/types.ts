@@ -289,3 +289,19 @@ export interface ClearancePortalView {
   status?: string
   [k: string]: unknown
 }
+
+// ---- OCR assistance for the application form (POST /ocr/extract) ----
+export type OcrDocType = 'NIC' | 'DEED' | 'SURVEY_PLAN'
+
+export interface OcrFieldResult {
+  value: string | null
+  /** 0..1 - how sure the model is that it read the value exactly right. */
+  confidence: number
+}
+
+export interface OcrResult {
+  doc_type: OcrDocType
+  model_id: string
+  legibility: number
+  fields: Record<string, OcrFieldResult>
+}

@@ -20,6 +20,7 @@ import {
   type Files,
   type Values,
 } from './applicationForm'
+import { OCR_SOURCES, applyOcr, dropFlagsFrom, failureFlags, ocrMime, type OcrFlag, type OcrStatus } from './ocr'
 const DRAWING_KINDS = ['ARCHITECTURAL', 'STRUCTURAL', 'SITE_PLAN']
 const NON_LA_TYPES = ['DIVISIONAL_SECRETARIAT', 'UDA', 'CLEARANCE_AGENCY']
 const STEPS = ['details', 'documents', 'drawings', 'precheck', 'submit'] as const
@@ -54,6 +55,14 @@ export default function IntakeWizard({ caseId: initialCaseId, onExit, onSubmitte
   const [doneKeys, setDoneKeys] = useState<string[]>([])
   const doneRef = useRef<Set<string>>(new Set())
   const paidDirty = useRef(false)
+  // OCR autofill: hints per form field, progress per upload field.
+  const [ocr, setOcr] = useState<Record<string, OcrFlag>>({})
+  const [ocrState, setOcrState] = useState<Record<string, OcrStatus>>({})
+  const ocrToken = useRef<Record<string, number>>({})
+  const valuesRef = useRef(values)
+  useEffect(() => {
+    valuesRef.current = values
+  }, [values])
 
   // ---- step 1: documents ----
   const [checklist, setChecklist] = useState<ChecklistResponse | null>(null)
@@ -112,6 +121,12 @@ export default function IntakeWizard({ caseId: initialCaseId, onExit, onSubmitte
 
   const onValue = (id: string, value: string) => {
     if (id === 'paidAmt') paidDirty.current = true
+    setOcr((prev) => {
+      if (!(id in prev)) return prev
+      const next = { ...prev }
+      delete next[id]
+      return next
+    })
     setValues((prev) => {
       const next = { ...prev, [id]: value }
       if (!paidDirty.current) {
@@ -125,6 +140,42 @@ export default function IntakeWizard({ caseId: initialCaseId, onExit, onSubmitte
   const onFiles = (id: string, list: File[]) => {
     setFiles((prev) => ({ ...prev, [id]: list }))
     clearError(id)
+    if (id in OCR_SOURCES) void readDocument(id, list[0])
+  }
+
+  /** Read a NIC / deed / survey plan with the OCR model and auto-fill what it is sure about. */
+  const readDocument = async (fileId: string, file: File | undefined) => {
+    const token = (ocrToken.current[fileId] ?? 0) + 1
+    ocrToken.current[fileId] = token
+    setOcr((prev) => dropFlagsFrom(prev, fileId))
+    if (!file) {
+      setOcrState((prev) => {
+        const next = { ...prev }
+        delete next[fileId]
+        return next
+      })
+      return
+    }
+    const mime = ocrMime(file)
+    if (!mime) {
+      setOcrState((prev) => ({ ...prev, [fileId]: { phase: 'unsupported' } }))
+      setOcr((prev) => ({ ...prev, ...failureFlags(fileId, valuesRef.current) }))
+      return
+    }
+    setOcrState((prev) => ({ ...prev, [fileId]: { phase: 'reading' } }))
+    try {
+      const result = await endpoints.ocrExtract(OCR_SOURCES[fileId].docType, file, mime)
+      if (ocrToken.current[fileId] !== token) return // a newer upload superseded this one
+      const { fills, flags } = applyOcr(fileId, result, valuesRef.current)
+      setValues((prev) => ({ ...prev, ...fills }))
+      Object.keys(fills).forEach(clearError)
+      setOcr((prev) => ({ ...dropFlagsFrom(prev, fileId), ...flags }))
+      setOcrState((prev) => ({ ...prev, [fileId]: { phase: 'done', filled: Object.keys(fills).length } }))
+    } catch {
+      if (ocrToken.current[fileId] !== token) return
+      setOcr((prev) => ({ ...dropFlagsFrom(prev, fileId), ...failureFlags(fileId, valuesRef.current) }))
+      setOcrState((prev) => ({ ...prev, [fileId]: { phase: 'failed' } }))
+    }
   }
   const clearError = (id: string) =>
     setErrors((prev) => {
@@ -187,7 +238,7 @@ export default function IntakeWizard({ caseId: initialCaseId, onExit, onSubmitte
       })
 
       if (!doneRef.current.has(FORM_KEY)) {
-        const record = new File([JSON.stringify(buildApplicationRecord(values, files), null, 2)], 'application-form.json', { type: 'application/json' })
+        const record = new File([JSON.stringify(buildApplicationRecord(values, files, ocr), null, 2)], 'application-form.json', { type: 'application/json' })
         await endpoints.uploadDocument(id, 'APPLICATION_FORM', record)
         setUploaded((u) => ({ ...u, APPLICATION_FORM: [...(u.APPLICATION_FORM ?? []), record.name] }))
         markDone(FORM_KEY)
@@ -309,7 +360,7 @@ export default function IntakeWizard({ caseId: initialCaseId, onExit, onSubmitte
               {Object.keys(errors).length > 0 && (
                 <ErrorBanner error={t('intake.form.errorsBanner', { count: Object.keys(errors).length })} />
               )}
-              <ApplicationForm values={values} files={files} errors={errors} laOptions={laOptions} dsOptions={dsOptions} onValue={onValue} onFiles={onFiles} />
+              <ApplicationForm values={values} files={files} errors={errors} laOptions={laOptions} dsOptions={dsOptions} ocr={ocr} ocrState={ocrState} onValue={onValue} onFiles={onFiles} />
               <div className="flex justify-end">
                 <button type="button" className="btn btn-primary" onClick={reviewApplication} data-testid="review-application">
                   {t('intake.form.review')}

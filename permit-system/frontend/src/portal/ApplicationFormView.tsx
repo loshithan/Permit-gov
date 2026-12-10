@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { enumLabel } from '../shared/format'
+import type { OcrFlag, OcrStatus } from './ocr'
 import {
   LAND_TYPES,
   SECTIONS,
@@ -26,8 +27,59 @@ interface EditorProps {
   errors: Record<string, FieldError>
   laOptions: AuthorityOption[]
   dsOptions: AuthorityOption[]
+  /** OCR hints per form field (auto-filled / manual entry needed / conflict). */
+  ocr: Record<string, OcrFlag>
+  /** OCR progress per upload field. */
+  ocrState: Record<string, OcrStatus>
   onValue: (id: string, value: string) => void
   onFiles: (id: string, files: File[]) => void
+}
+
+function OcrNote({ id, flag, onUse }: { id: string; flag: OcrFlag; onUse: () => void }) {
+  const { t } = useTranslation()
+  const source = t(`intake.form.ocr.source.${flag.docType}`)
+  if (flag.status === 'auto') {
+    return (
+      <p data-testid={`ocr-auto-${id}`} className="mt-1 text-xs text-green-800">
+        ✓ {t('intake.form.ocr.auto', { source })}
+      </p>
+    )
+  }
+  const manual = flag.status === 'manual'
+  return (
+    <div data-testid={`ocr-${flag.status}-${id}`} role="status" className="mt-1 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-900">
+      ⚠ {manual ? t('intake.form.ocr.manual', { source }) : t('intake.form.ocr.conflict', { source, value: flag.value })}
+      {manual && flag.value && <> · {t('intake.form.ocr.guess', { value: flag.value })}</>}
+      {flag.value && (
+        <>
+          {' '}
+          <button type="button" className="font-semibold underline" onClick={onUse}>
+            {t('intake.form.ocr.useGuess')}
+          </button>
+        </>
+      )}
+    </div>
+  )
+}
+
+function OcrProgress({ id, status }: { id: string; status: OcrStatus }) {
+  const { t } = useTranslation()
+  const text =
+    status.phase === 'reading'
+      ? t('intake.form.ocr.reading')
+      : status.phase === 'failed'
+        ? t('intake.form.ocr.failed')
+        : status.phase === 'unsupported'
+          ? t('intake.form.ocr.unsupported')
+          : status.filled
+            ? t('intake.form.ocr.filled', { count: status.filled })
+            : t('intake.form.ocr.none')
+  const warn = status.phase === 'failed' || status.phase === 'unsupported' || (status.phase === 'done' && !status.filled)
+  return (
+    <p data-testid={`ocr-status-${id}`} role="status" className={`mt-1 text-xs ${warn ? 'font-semibold text-amber-800' : 'text-slate-600'}`}>
+      {text}
+    </p>
+  )
 }
 
 function ErrorText({ id, error }: { id: string; error?: FieldError }) {
@@ -65,7 +117,9 @@ function FieldView({ f, p }: { f: Field; p: EditorProps }) {
   const id = `f-${f.id}`
   const value = values[f.id] ?? ''
   const invalid = error ? { 'aria-invalid': true, 'aria-describedby': `e-${f.id}` } : {}
-  const inputCls = `input ${error ? '!border-red-600 bg-red-50' : ''}`
+  const flag = p.ocr[f.id]
+  const flagCls = flag?.status === 'auto' ? '!border-green-600' : flag ? '!border-amber-500 bg-amber-50' : ''
+  const inputCls = `input ${error ? '!border-red-600 bg-red-50' : flagCls}`
   const wide = f.type === 'textarea' || f.type === 'fee' || f.type === 'checkbox' || (f.type === 'radio' && (f.options?.length ?? 0) > 3)
   const hint = f.hint ? <p className="mt-1 text-xs text-slate-500">{f.hint}</p> : null
   let control: ReactNode
@@ -169,6 +223,7 @@ function FieldView({ f, p }: { f: Field; p: EditorProps }) {
             {...invalid}
           />
           {chosen.length > 0 && <p className="mt-1 text-xs text-slate-600">{chosen.map((c) => c.name).join(', ')}</p>}
+          {p.ocrState[f.id] && <OcrProgress id={f.id} status={p.ocrState[f.id]} />}
         </>
       )
       break
@@ -229,6 +284,7 @@ function FieldView({ f, p }: { f: Field; p: EditorProps }) {
     <div data-field={f.id} className={wide ? 'md:col-span-2' : undefined}>
       {control}
       {f.type !== 'fee' && hint}
+      {flag && <OcrNote id={f.id} flag={flag} onUse={() => flag.value && onValue(f.id, flag.value)} />}
       <ErrorText id={f.id} error={error} />
     </div>
   )

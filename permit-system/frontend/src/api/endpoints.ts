@@ -14,6 +14,8 @@ import type {
   Lang,
   ManualClearanceResponseRequest,
   Me,
+  OcrDocType,
+  OcrResult,
   PoolJobReceipt,
   RecordHumanDecisionRequest,
   RuleSetSyncResult,
@@ -44,6 +46,14 @@ export const endpoints = {
     api.post<unknown>(`/cases/${caseId}/drawings`, {
       ...meta,
       filename: file.name,
+      content_base64: await fileToBase64(file),
+    }),
+  /** Stateless: read form fields off a NIC / deed / survey plan so the portal can auto-fill them. */
+  ocrExtract: async (docType: OcrDocType, file: File, mimeType: string) =>
+    api.post<OcrResult>('/ocr/extract', {
+      doc_type: docType,
+      filename: file.name,
+      mime_type: mimeType,
       content_base64: await fileToBase64(file),
     }),
   runPrecheck: (caseId: string, idempotency_key: string) =>
