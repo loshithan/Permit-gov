@@ -1,0 +1,33 @@
+{
+  "note": "Values to type into the application form for the positive set.",
+  "applicant": {
+    "full_name": "KASUN FERNANDO",
+    "nic": "199012300002",
+    "address": "No. 18, Anderson Road, Kalubowila, Dehiwala"
+  },
+  "parcel": {
+    "deed_no": "1842",
+    "survey_plan_no": "4821",
+    "lot_no": "07",
+    "extent_perches": 6.25,
+    "site_address": "No. 42/7, Station Road, Dehiwala",
+    "surveyor": "D. Wijesinghe",
+    "survey_date": "2021-01-20",
+    "gn_division": "Dehiwala East"
+  },
+  "building": {
+    "floors": 1,
+    "floor_area_sqm": 100,
+    "height_m": 6,
+    "plot_coverage_pct": 40,
+    "setbacks_m": {
+      "front": 4,
+      "rear": 3,
+      "left": 1.5,
+      "right": 1.5
+    }
+  },
+  "authority": "Pilot Municipal Council",
+  "zone": "RES-1",
+  "land_type": "private"
+}

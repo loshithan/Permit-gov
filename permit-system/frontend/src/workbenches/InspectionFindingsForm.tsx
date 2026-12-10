@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { endpoints } from '../api/endpoints'
 import { newIdempotencyKey } from '../api/client'
-import type { Deviation, InspectionFindingsRequest, InspectionItem } from '../api/types'
+import type { Deviation, InspectionFindingsRequest, InspectionItem, QuestionReview } from '../api/types'
 import { enumLabel } from '../shared/format'
 import { ErrorBanner, InfoBanner } from '../shared/ui'
 import FileInput from '../shared/FileInput'
@@ -46,10 +46,14 @@ interface Props {
   /** Document type for uploaded photos. */
   photoDocType: string
   allowDeviations?: boolean
+  /** Officer's confirm / override of the document & regulation review, recorded with the findings. */
+  questionReviews?: QuestionReview[]
+  /** False while an override is missing its reason. */
+  questionReviewsValid?: boolean
   onDone: () => void
 }
 
-export default function InspectionFindingsForm({ caseId, inspection, outcomes, photoDocType, allowDeviations, onDone }: Props) {
+export default function InspectionFindingsForm({ caseId, inspection, outcomes, photoDocType, allowDeviations, questionReviews, questionReviewsValid = true, onDone }: Props) {
   const { t } = useTranslation()
   const rows = normalizeChecklist(inspection.checklist_template)
   const [checked, setChecked] = useState<Record<string, boolean>>({})
@@ -64,7 +68,7 @@ export default function InspectionFindingsForm({ caseId, inspection, outcomes, p
   const [done, setDone] = useState(false)
   const keyRef = useRef(newIdempotencyKey())
 
-  const canSubmit = !busy && !!outcome && notes.trim().length > 0 && (outcome !== 'DEVIATIONS_FOUND' || deviations.length > 0)
+  const canSubmit = !busy && questionReviewsValid && !!outcome && notes.trim().length > 0 && (outcome !== 'DEVIATIONS_FOUND' || deviations.length > 0)
 
   const submit = async () => {
     if (!outcome) return
@@ -83,6 +87,7 @@ export default function InspectionFindingsForm({ caseId, inspection, outcomes, p
         checklist_results,
         photo_document_ids,
         deviations: allowDeviations ? deviations : undefined,
+        question_reviews: questionReviews?.length ? questionReviews : undefined,
         notes: notes.trim(),
         idempotency_key: keyRef.current,
       })

@@ -14,6 +14,7 @@ from ..common.base_supervisor import (
     combine_confidence,
 )
 from ..common.contracts import Citation, JobModel
+from .review import document_review_agent
 
 H = E.HandoverReason
 T = E.TaskType
@@ -161,7 +162,9 @@ class LaPermitSupervisor(PoolSupervisor):
         if job.task_type == T.CHASE_CLEARANCES:
             return [clr]
         if job.task_type == T.PREPARE_INSPECTION:
-            return [ins]
+            rev = Specialist("document_review_agent", "Answer the officer's document & regulation review questions with evidence",
+                             document_review_agent)
+            return [ins, rev]
         if job.task_type == T.DRAFT_LA_DECISION:
             return [dec]
         raise ValueError(f"unsupported task {job.task_type}")

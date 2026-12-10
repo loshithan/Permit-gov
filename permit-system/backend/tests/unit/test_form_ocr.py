@@ -116,7 +116,7 @@ class TestGeminiRetry:
                 raise errors[len(calls) - 1]
             return {"legibility": 1, "fields": {}}
 
-        ex._ask = ask  # type: ignore[method-assign]
+        ex._ask_once = ask  # type: ignore[method-assign]
         return ex, calls
 
     @staticmethod

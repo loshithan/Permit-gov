@@ -25,6 +25,8 @@ class Settings:
     pii_key: str = field(default_factory=lambda: _env("PII_ENCRYPTION_KEY", "dev-only-pii-key-change-me"))
     pii_salt: str = field(default_factory=lambda: _env("PII_HASH_SALT", "dev-only-salt"))
     workspace_mock_dir: str = field(default_factory=lambda: _env("WORKSPACE_MOCK_DIR", ".workspace_mock"))
+    # Base URL of the regulatory RAG service (rag/buildconnect_rag server); empty = regulation evidence off.
+    regulation_rag_url: str = field(default_factory=lambda: _env("REGULATION_RAG_URL", ""))
     max_job_attempts: int = 5
 
 

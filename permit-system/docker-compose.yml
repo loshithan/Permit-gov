@@ -9,6 +9,7 @@ x-backend: &backend
     ORCHESTRATOR_URL: http://backend:8000
     GOOGLE_GENAI_USE_VERTEXAI: "FALSE"
     WORKSPACE_MOCK_DIR: /data/workspace  # shared 'Drive/Gmail' for the mock adapter (API + all pool workers)
+    REGULATION_RAG_URL: http://rag:8090  # regulatory RAG service (cited regulation passages for officer review)
   volumes: [workspace:/data/workspace]
   depends_on:
     migrate: { condition: service_completed_successfully }
@@ -56,6 +57,14 @@ services:
     <<: *backend
     command: arq src.orchestrator.scheduler.SchedulerSettings
 
+  # Independent regulatory retrieval service (../rag). Its index starts empty: ingest official regulation
+  # documents (see rag/README.md) into the ragdata volume before it returns any passages.
+  rag:
+    build: ../rag
+    env_file: [.env]
+    environment: { GOOGLE_GENAI_USE_VERTEXAI: "FALSE", BUILDCONNECT_RAG_DB_PATH: /data/chroma }
+    volumes: [ragdata:/data]
+
   frontend:
     build: ./frontend
     depends_on: [backend]
@@ -63,4 +72,5 @@ services:
 
 volumes:
   pgdata:
+  ragdata:
   workspace:

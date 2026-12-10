@@ -19,7 +19,7 @@ RULESET_KEYS: dict[Pool, list[str]] = {
     Pool.DIVISIONAL_SECRETARIAT: ["ldo_condition_rules", "confidence_thresholds", "sla_timelines_days"],
     Pool.LA_PERMIT: ["fee_formula", "zoning_setbacks", "height_coverage_limits", "uda_escalation_thresholds",
                      "clearance_triggers", "sla_timelines_days", "confidence_thresholds", "permit_validity_config",
-                     "checklist_matrix"],
+                     "checklist_matrix", "officer_questions"],
     Pool.UDA_ESCALATION: ["uda_escalation_thresholds", "confidence_thresholds", "sla_timelines_days",
                           "uda_knowledge_base"],
     Pool.CONFORMITY: ["coc_tolerances", "confidence_thresholds", "permit_validity_config"],
@@ -89,7 +89,8 @@ def prior_findings(s: Session, case: M.Case, pool: Pool) -> dict[str, Any]:
             E.CaseState.ENTITLEMENT_CHECK, E.CaseState.REJECTED)
         confs = [float(a.confidence_score) for n, a in acts.items()
                  if a.pool in (Pool.LA_PERMIT, Pool.INTAKE) and a.confidence_score is not None
-                 and n not in ("la_permit_supervisor", "intake_supervisor", "decision_draft_agent")]
+                 # document_review_agent is advisory for the Technical Officer and must not move the decision confidence
+                 and n not in ("la_permit_supervisor", "intake_supervisor", "decision_draft_agent", "document_review_agent")]
         pf["min_confidence"] = min(confs) if confs else 1.0
         if "decision_draft_agent" in acts:
             pf["la_recommendation"] = acts["decision_draft_agent"].outputs_json.get("recommendation")

@@ -1,0 +1,10 @@
+# Never apply line-ending conversion to documents and media (some PDFs contain no NUL bytes
+# in their header, so git would otherwise treat them as text and corrupt them on checkout).
+*.pdf  binary
+*.dwg  binary
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.webp binary
+*.webm binary
+*.mp4  binary
