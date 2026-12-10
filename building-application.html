@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Building Application</title>
+<style>
+  :root{
+    --bg:#f3f5f9; --card:#ffffff; --text:#1a2233; --muted:#5b687e; --line:#d3dae5;
+    --accent:#1d5fbf; --accent-ink:#ffffff; --accent-soft:#e6effc;
+    --err:#c62828; --err-bg:#fdeded; --ok:#1b7a43; --field:#ffffff; --shadow:0 1px 3px rgba(20,30,50,.08);
+  }
+  [data-theme="dark"]{
+    --bg:#0f1420; --card:#171e2e; --text:#e6eaf3; --muted:#9aa7bf; --line:#2d3850;
+    --accent:#6ea3f5; --accent-ink:#0b1220; --accent-soft:#1d2b47;
+    --err:#ff7b7b; --err-bg:#3a1c22; --ok:#5fd08e; --field:#0f1626; --shadow:none;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Sinhala",sans-serif}
+  header.top{background:var(--card);border-bottom:1px solid var(--line);padding:1rem 1.25rem}
+  .top-inner{max-width:1000px;margin:0 auto;display:flex;gap:1rem;align-items:center;justify-content:space-between}
+  h1{margin:0;font-size:1.6rem;line-height:1.2}
+  .sub{margin:.15rem 0 0;color:var(--muted);font-size:.9rem}
+  .btn{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--text);padding:.55rem 1rem;border-radius:8px;cursor:pointer}
+  .btn:hover{border-color:var(--accent)}
+  .btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+  .btn:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+  nav.jump{position:sticky;top:0;z-index:10;background:var(--card);border-bottom:1px solid var(--line);box-shadow:var(--shadow)}
+  nav.jump ul{list-style:none;margin:0 auto;padding:.5rem 1.25rem;max-width:1000px;display:flex;gap:.4rem;overflow-x:auto}
+  nav.jump a{display:block;white-space:nowrap;text-decoration:none;color:var(--text);padding:.3rem .7rem;border:1px solid var(--line);border-radius:999px;font-size:.85rem}
+  nav.jump a:hover,nav.jump a.active{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+  main{max-width:1000px;margin:0 auto;padding:1.25rem}
+  .note{color:var(--muted);font-size:.9rem;margin:0 0 1rem}
+  fieldset.sec{background:var(--card);border:1px solid var(--line);border-radius:12px;margin:0 0 1.25rem;padding:1rem 1.25rem 1.25rem;scroll-margin-top:64px;box-shadow:var(--shadow);min-width:0}
+  fieldset.sec>legend{padding:0 .5rem;font-weight:700;font-size:1.1rem}
+  legend .num{display:inline-grid;place-items:center;min-width:1.9rem;height:1.9rem;padding:0 .4rem;margin-right:.45rem;border-radius:999px;background:var(--accent);color:var(--accent-ink);font-size:.9rem}
+  legend .si,.si{display:block;font-weight:400;color:var(--muted);font-size:.8rem}
+  legend .si{display:inline;margin-left:.5rem}
+  .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem 1.5rem}
+  .field{min-width:0}
+  .field[hidden]{display:none}
+  .field.full{grid-column:1/-1}
+  .lbl{display:block;font-weight:600;font-size:.92rem;margin-bottom:.3rem}
+  .req{color:var(--err);margin-left:.2rem}
+  .hint{color:var(--muted);font-size:.8rem;margin-top:.25rem}
+  input[type=text],input[type=number],input[type=email],input[type=tel],input[type=date],select,textarea{
+    width:100%;font:inherit;color:var(--text);background:var(--field);border:1px solid var(--line);border-radius:8px;padding:.55rem .7rem}
+  input[readonly]{background:var(--accent-soft)}
+  textarea{min-height:5rem;resize:vertical}
+  input[type=file]{width:100%;font:inherit;color:var(--text);border:1px dashed var(--line);border-radius:8px;padding:.5rem;background:var(--field)}
+  .opts{display:flex;flex-wrap:wrap;gap:.45rem}
+  .opt{position:relative;cursor:pointer}
+  .opt input{position:absolute;opacity:0;inset:0;cursor:pointer}
+  .opt span{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:.35rem .9rem;background:var(--field);font-size:.92rem}
+  .opt input:checked+span{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+  .opt input:focus-visible+span{outline:3px solid var(--accent);outline-offset:2px}
+  .check{display:flex;gap:.6rem;align-items:flex-start;cursor:pointer;font-weight:600}
+  .check input{width:1.2rem;height:1.2rem;margin-top:.2rem;flex:none}
+  .err{display:none;color:var(--err);font-size:.82rem;margin-top:.25rem;font-weight:600}
+  .field.invalid .err{display:block}
+  .field.invalid input:not([type=radio]):not([type=checkbox]),.field.invalid select,.field.invalid textarea{border-color:var(--err);background:var(--err-bg)}
+  .field.invalid .opt span{border-color:var(--err)}
+  .field.invalid .lbl{color:var(--err)}
+  .field.invalid .check{color:var(--err)}
+  /* fee */
+  .fee{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .fee table{width:100%;border-collapse:collapse}
+  .fee td{padding:.5rem .8rem;border-bottom:1px solid var(--line)}
+  .fee td:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .fee tr.total td{background:var(--accent-soft);font-weight:700;font-size:1.05rem;border-bottom:0}
+  .fee .sm{color:var(--muted);font-size:.8rem}
+  .actions{display:flex;gap:.75rem;flex-wrap:wrap;justify-content:flex-end;margin:1.5rem 0 3rem}
+  .banner{display:none;background:var(--err-bg);color:var(--err);border:1px solid var(--err);border-radius:10px;padding:.75rem 1rem;margin-bottom:1rem;font-weight:600}
+  .banner.show{display:block}
+  /* summary */
+  #summary{display:none}
+  body.reviewing #summary{display:block}
+  body.reviewing #app,body.reviewing nav.jump,body.reviewing .intro{display:none}
+  .sum-head{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap;margin-bottom:1rem}
+  .sum-head h2{margin:0}
+  .sum-sec{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.75rem 1.25rem 1rem;margin-bottom:1rem;break-inside:avoid}
+  .sum-sec h3{margin:.25rem 0 .5rem;font-size:1.05rem}
+  dl.rows{margin:0;display:grid;grid-template-columns:minmax(150px,35%) 1fr;gap:.35rem 1rem}
+  dl.rows dt{color:var(--muted);font-size:.9rem}
+  dl.rows dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+  .none{color:var(--muted)}
+  @media (max-width:700px){
+    .grid{grid-template-columns:1fr}
+    dl.rows{grid-template-columns:1fr;gap:0}
+    dl.rows dt{margin-top:.5rem}
+    h1{font-size:1.3rem}
+    .top-inner{align-items:flex-start}
+  }
+  @media print{
+    :root,[data-theme="dark"]{--bg:#fff;--card:#fff;--text:#000;--muted:#444;--line:#999;--accent-soft:#eee}
+    body{background:#fff;font-size:11pt}
+    nav.jump,.no-print,.theme-btn{display:none!important}
+    header.top{border:0;padding:0 0 .5rem}
+    main{padding:0}
+    .sum-sec{border:1px solid #999;box-shadow:none}
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div>
+      <h1>Building Application</h1>
+      <p class="sub">Simplified development permit application &middot; <span lang="si">ගොඩනැගිලි අයදුම්පත</span></p>
+    </div>
+    <button type="button" class="btn theme-btn" id="themeBtn" aria-label="Toggle light / dark mode">&#9790; Dark</button>
+  </div>
+</header>
+<nav class="jump" aria-label="Jump to section"><ul id="jump"></ul></nav>
+
+<main>
+  <p class="note intro">Fields marked <span class="req">*</span> are required. Some fields appear only when they apply to your answers.</p>
+  <div class="banner" id="banner" role="alert"></div>
+  <form id="app" novalidate></form>
+
+  <section id="summary" aria-live="polite">
+    <div class="sum-head">
+      <div>
+        <h2>Application summary</h2>
+        <p class="note" id="sumMeta"></p>
+      </div>
+      <div class="no-print">
+        <button type="button" class="btn" id="editBtn">&larr; Edit application</button>
+        <button type="button" class="btn primary" id="printBtn">Print</button>
+      </div>
+    </div>
+    <div id="sumBody"></div>
+  </section>
+</main>
+
+<script>
+(function(){
+'use strict';
+
+/* ---------- Option lists ---------- */
+var USES = ['Vacant/bare land','Residential - apartment','Residential - individual house','Commercial','Government office','Other office','Restaurants/hotels','Industry & workshops','Warehouses','Other'];
+var RESIDENTIAL = ['Residential - apartment','Residential - individual house'];
+var YN = ['Yes','No'];
+var BANK = 'Bank/counter payment';
+
+/* ---------- Schema ---------- */
+/* f: id, l(label), si(Sinhala), t(type), req, o(options), show(fn), hint, check(fn), min, max, step, multiple, w:'full' */
+var S = [
+ {n:'1', t:'Proposed development', si:'යෝජිත සංවර්ධනය', f:[
+  {id:'devType', l:'Type of development', si:'සංවර්ධනයේ වර්ගය', t:'radio', o:['New construction','Re-construction','Amendment','Alteration','Addition'], req:1},
+  {id:'prevPlan', l:'Previously approved building plan', t:'file', hint:'Needed for Amendment, Alteration or Addition', show:function(){return ['Amendment','Alteration','Addition'].indexOf(v('devType'))>-1;}},
+  {id:'assessNo', l:'Assessment number', t:'text'},
+  {id:'localAuth', l:'Local authority', si:'පළාත් පාලන ආයතනය', t:'text', req:1},
+  {id:'gnDiv', l:'GN division', t:'text'},
+  {id:'roadName', l:'Road name', si:'මාර්ගයේ නම', t:'text'},
+  {id:'siteAddr', l:'Address of proposed site', si:'යෝජිත ඉඩමේ ලිපිනය', t:'textarea', req:1},
+  {id:'ownership', l:'Ownership of land', si:'ඉඩමේ අයිතිය', t:'radio', o:['Freehold','Lease','Other'], req:1},
+  {id:'ownOther', l:'Specify other ownership', t:'text', show:function(){return v('ownership')==='Other';}},
+  {id:'deed', l:'Deed / ownership certificate', t:'file'},
+  {id:'curUse', l:'Current use of land', t:'select', o:USES, req:1},
+  {id:'curUseDesc', l:'Describe current use', t:'text'},
+  {id:'propUse', l:'Proposed use of building', t:'select', o:USES, req:1},
+  {id:'propUseDesc', l:'Describe proposed use', t:'text'},
+  {id:'rateClear', l:'Rate clearance receipt available', t:'radio', o:YN},
+  {id:'rateNo', l:'Receipt number and date paid', t:'text', show:function(){return v('rateClear')==='Yes';}},
+  {id:'rateFile', l:'Rate clearance receipt', t:'file', show:function(){return v('rateClear')==='Yes';}}
+ ]},
+ {n:'2', t:'Applicant', si:'අයදුම්කරු', f:[
+  {id:'salut', l:'Salutation', t:'radio', o:['Mr.','Mrs.','Miss.','Rev.']},
+  {id:'fullName', l:'Full name', si:'සම්පූර්ණ නම', t:'text', req:1},
+  {id:'nic', l:'NIC number', si:'ජාතික හැඳුනුම්පත් අංකය', t:'text', req:1, hint:'Old format: 9 digits + V/X · New format: 12 digits',
+    check:function(x){return /^(\d{9}[VvXx]|\d{12})$/.test(x)?'':'Enter 9 digits followed by V or X, or 12 digits';}},
+  {id:'nicScan', l:'NIC scan', t:'file'},
+  {id:'tel', l:'Telephone', t:'tel', check:telCheck},
+  {id:'mobile', l:'Mobile', si:'ජංගම දුරකථනය', t:'tel', req:1, check:telCheck},
+  {id:'fax', l:'Fax', t:'text'},
+  {id:'email', l:'Email', si:'විද්‍යුත් තැපෑල', t:'email', req:1, check:emailCheck},
+  {id:'corrAddr', l:'Correspondence address', t:'textarea', req:1},
+  {id:'applType', l:'Applicant is a', t:'radio', o:['Individual','Company','Association']},
+  {id:'vat', l:'VAT registration number', t:'text', hint:'Company or association only', show:function(){return ['Company','Association'].indexOf(v('applType'))>-1;}},
+  {id:'applDecl', l:"Applicant's declaration", t:'file'},
+  {id:'isOwner', l:'Is the applicant the land owner?', t:'radio', o:YN},
+  {id:'ownerDet', l:'Land owner details', t:'textarea', show:isNotOwner},
+  {id:'ownerDecl', l:"Owner's declaration", t:'file', show:isNotOwner},
+  {id:'ownerNic', l:"Owner's NIC scan", t:'file', show:isNotOwner}
+ ]},
+ {n:'3', t:'Access to site', si:'ඉඩමට ප්‍රවේශය', f:[
+  {id:'locMap', l:'Location sketch / map', t:'file', hint:'Main town, junction, access road, landmarks'},
+  {id:'roadOwn', l:'Ownership of access road', t:'radio', o:['Public','Private']},
+  {id:'roadWidth', l:'Width of road / access way (m)', t:'number'}
+ ]},
+ {n:'4', t:'Proposed site', si:'යෝජිත ඉඩම', f:[
+  {id:'landSize', l:'Size of land (perches)', si:'ඉඩමේ ප්‍රමාණය', t:'number', req:1},
+  {id:'subdiv', l:'Subdivision plan approved', t:'radio', o:YN},
+  {id:'subdivRef', l:'Subdivision plan reference number and date', t:'text', show:function(){return v('subdiv')==='Yes';}},
+  {id:'subdivFile', l:'Approved subdivision plan', t:'file', show:function(){return v('subdiv')==='Yes';}},
+  {id:'surveyNo', l:'Survey plan number', t:'text', show:function(){return v('subdiv')==='No';}},
+  {id:'surveyor', l:'Name of surveyor', t:'text'},
+  {id:'surveyDate', l:'Date of survey plan', t:'date'},
+  {id:'lotNo', l:'Lot number', t:'text'},
+  {id:'frontage', l:'Width of road frontage (m)', t:'number'}
+ ]},
+ {n:'5', t:'Boundary distances (metres)', si:'මායිම් දුර', f:[
+  {id:'bdFront', l:'Front (m)', t:'number'},
+  {id:'bdRear', l:'Rear (m)', t:'number'},
+  {id:'bdLeft', l:'Left (m)', t:'number'},
+  {id:'bdRight', l:'Right (m)', t:'number'}
+ ]},
+ {n:'6', t:'Proposed development details', si:'යෝජිත සංවර්ධන විස්තර', f:[
+  {id:'floors', l:'Number of floors', si:'මහල් ගණන', t:'number', req:1, step:'1'},
+  {id:'floorArea', l:'Total floor area (sq.m)', si:'මුළු බිම් ප්‍රමාණය', t:'number', req:1},
+  {id:'floorSched', l:'Schedule of floor area', t:'file', hint:'Existing, proposed and total per floor'},
+  {id:'plotCov', l:'Plot coverage (%)', t:'number', max:100, hint:'Building footprint ÷ site area × 100'},
+  {id:'far', l:'Floor area ratio', t:'number', hint:'Gross floor area ÷ site area'},
+  {id:'reclaimed', l:'Is the site reclaimed or raised?', t:'radio', o:YN},
+  {id:'reclaimFile', l:'Reclamation or filling proposal', t:'file', show:function(){return v('reclaimed')==='Yes';}},
+  {id:'floorUse', l:'Schedule of floor area by use per floor', t:'file'},
+  {id:'plans', l:'Plans of proposed development', t:'file', req:1, multiple:1},
+  {id:'invest', l:'Value of investment (LKR)', si:'ආයෝජන වටිනාකම', t:'number'},
+  {id:'aircon', l:'Air conditioning type', t:'radio', o:['Central','Split','Not applicable']},
+  {id:'materials', l:'Construction materials', t:'textarea'}
+ ]},
+ {n:'7 & 8', id:'s7', t:'Non-residential and condominium details', si:'නේවාසික නොවන සහ කොන්ඩොමීනියම් විස්තර', f:[
+  {id:'parking', l:'Parking and traffic impact', t:'textarea', hint:'Non-residential developments only', show:isNonRes},
+  {id:'elevators', l:'Elevators provided', t:'radio', o:YN},
+  {id:'generator', l:'Standby generator provided', t:'radio', o:YN},
+  {id:'transformer', l:'Transformer provided', t:'radio', o:YN}
+ ]},
+ {n:'9', t:'Other arrangements', si:'වෙනත් විධිවිධාන', f:[
+  {id:'surfWater', l:'Surface water drainage', t:'textarea'},
+  {id:'sewage', l:'Sewage disposal', t:'textarea'},
+  {id:'wasteWater', l:'Waste water disposal', t:'textarea'},
+  {id:'solidWaste', l:'Solid waste disposal', t:'textarea'},
+  {id:'disabled', l:'Facilities for disabled persons (Gazette 1467/15)', t:'radio', o:YN},
+  {id:'rainHarvest', l:'Rain water harvesting facilities', t:'radio', o:YN}
+ ]},
+ {n:'10', t:'Checklist of submitted documents', si:'ලේඛන පිරික්සුම් ලැයිස්තුව', f:[
+  {id:'checklist', l:'Checklist of submitted documents', t:'file', multiple:1}
+ ]},
+ {n:'11', t:'Qualified person', si:'සුදුසුකම් ලත් පුද්ගලයා', f:[
+  {id:'qpName', l:'Chartered architect / draftsman name', t:'text', req:1},
+  {id:'qpEmail', l:'Qualified person email', t:'email', check:emailCheck},
+  {id:'qpDecl', l:'Qualified person declaration', t:'file'}
+ ]},
+ {n:'12', t:'Structural engineer', si:'ව්‍යුහාත්මක ඉංජිනේරු', f:[
+  {id:'seName', l:'Structural engineer name', t:'text'},
+  {id:'seEmail', l:'Structural engineer email', t:'email', check:emailCheck},
+  {id:'seDecl', l:'Structural engineer declaration', t:'file'}
+ ]},
+ {n:'13', t:'Clearances from other agencies', si:'වෙනත් ආයතනවල අනුමැතීන්', f:[
+  {id:'clearances', l:'Clearances already obtained from other agencies', t:'textarea'}
+ ]},
+ {n:'14', t:'Additional uploads', si:'අමතර ඇමුණුම්', f:[
+  {id:'up1', l:'Additional upload 1', t:'file'},
+  {id:'up2', l:'Additional upload 2', t:'file'},
+  {id:'upDesc', l:'Description of additional uploads', t:'textarea'}
+ ]},
+ {n:'15', t:'Application fee and payment', si:'අයදුම්පත් ගාස්තුව සහ ගෙවීම', f:[
+  {id:'appType', l:'Application type', t:'radio', o:['Development permit','Preliminary planning clearance','Certificate of conformity','Change of use']},
+  {id:'appSub', l:'Sub-type (optional)', t:'select', o:['Sub-division','Parapet wall','Communication towers','Advertising boards','Residential building','Non-residential building']},
+  {id:'distKm', l:'Distance from nearest UDA office to site (km)', t:'number'},
+  {id:'feeArea', l:'Floor area (sq.m)', t:'number', ro:1, hint:'Filled automatically from Section 6'},
+  {id:'fee', l:'Fee calculation', t:'fee'},
+  {id:'payMethod', l:'Payment method', t:'radio', o:['Pay online',BANK]},
+  {id:'slip', l:'Pay slip', t:'file', show:isBank},
+  {id:'paidAmt', l:'Paid amount (LKR)', t:'number', show:isBank},
+  {id:'paidDate', l:'Paid date', t:'date', show:isBank},
+  {id:'branch', l:'Branch', t:'text', show:isBank},
+  {id:'certify', l:'I certify that all information furnished is true and accurate to the best of my knowledge.', t:'checkbox', req:1}
+ ]}
+];
+
+function isNotOwner(){return v('isOwner')==='No';}
+function isBank(){return v('payMethod')===BANK;}
+function isNonRes(){var u=v('propUse');return !!u && u!=='Vacant/bare land' && RESIDENTIAL.indexOf(u)<0;}
+function telCheck(x){return /^\+?[0-9\s-]{7,15}$/.test(x)?'':'Enter a valid phone number';}
+function emailCheck(x){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)?'':'Enter a valid email address';}
+
+/* ---------- Helpers ---------- */
+var $ = function(s,r){return (r||document).querySelector(s);};
+var $$ = function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s));};
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+var form = $('#app');
+var FIELDS = {};
+S.forEach(function(sec,i){sec.id = sec.id || ('s'+sec.n); sec.f.forEach(function(f){FIELDS[f.id]=f; f.sec=sec;});});
+
+function v(id){
+  var f = FIELDS[id]; if(!f) return '';
+  if(f.t==='radio'){var r=form.querySelector('input[name="'+id+'"]:checked');return r?r.value:'';}
+  var el = document.getElementById(id); if(!el) return '';
+  if(f.t==='checkbox') return el.checked;
+  if(f.t==='file') return Array.prototype.map.call(el.files,function(x){return x.name;});
+  return el.value.trim();
+}
+function num(id){var n=parseFloat(v(id));return isNaN(n)?0:n;}
+function visible(f){return f.show?!!f.show():true;}
+function isEmpty(f){var x=v(f.id);return f.t==='file'?x.length===0:f.t==='checkbox'?!x:x==='';}
+function fmt(n){return 'LKR '+n.toLocaleString('en-LK',{minimumFractionDigits:2,maximumFractionDigits:2});}
+
+/* ---------- Render ---------- */
+function fieldHTML(f){
+  var id=f.id, req=f.req?'<span class="req" aria-hidden="true">*</span>':'';
+  var si=f.si?'<span class="si" lang="si">'+f.si+'</span>':'';
+  var labelInner=esc(f.l)+req+si;
+  var hint=f.hint?'<div class="hint" id="h-'+id+'">'+esc(f.hint)+'</div>':'';
+  var desc=(f.hint?'h-'+id+' ':'')+'e-'+id;
+  var ctl='', full=false;
+  if(f.t==='radio'){
+    full = f.o.length>3;
+    ctl='<span class="lbl" id="l-'+id+'">'+labelInner+'</span><div class="opts" role="radiogroup" aria-labelledby="l-'+id+'" aria-describedby="'+desc+'">'+
+      f.o.map(function(o,i){return '<label class="opt"><input type="radio" name="'+id+'" value="'+esc(o)+'"'+(i===0&&f.req?' aria-required="true"':'')+'><span>'+esc(o)+'</span></label>';}).join('')+'</div>';
+  } else if(f.t==='checkbox'){
+    full=true;
+    ctl='<label class="check"><input type="checkbox" id="'+id+'" aria-describedby="'+desc+'"><span>'+esc(f.l)+req+'</span></label>';
+  } else if(f.t==='fee'){
+    full=true;
+    ctl='<span class="lbl">'+esc(f.l)+'</span><div class="fee"><table><tbody>'+
+      '<tr><td>Processing fee <span class="sm">(floor area × LKR 20)</span></td><td id="fee-proc"></td></tr>'+
+      '<tr><td>SSCL <span class="sm">(2.5% of processing fee)</span></td><td id="fee-sscl"></td></tr>'+
+      '<tr><td>VAT <span class="sm">(18% of processing fee + SSCL)</span></td><td id="fee-vat"></td></tr>'+
+      '<tr><td>Transport <span class="sm">(km × LKR 100)</span></td><td id="fee-trans"></td></tr>'+
+      '<tr class="total"><td>Total payable</td><td id="fee-total"></td></tr></tbody></table></div>';
+  } else {
+    var lbl='<label class="lbl" for="'+id+'">'+labelInner+'</label>', a=' id="'+id+'" aria-describedby="'+desc+'"'+(f.req?' aria-required="true"':'');
+    if(f.t==='textarea'){full=true;ctl=lbl+'<textarea'+a+'></textarea>';}
+    else if(f.t==='select'){ctl=lbl+'<select'+a+'><option value="">— Select —</option>'+f.o.map(function(o){return '<option>'+esc(o)+'</option>';}).join('')+'</select>';}
+    else if(f.t==='file'){ctl=lbl+'<input type="file"'+a+(f.multiple?' multiple':'')+' accept=".pdf,.jpg,.jpeg,.png,.dwg,.doc,.docx">';}
+    else if(f.t==='number'){ctl=lbl+'<input type="number"'+a+' min="0"'+(f.max?' max="'+f.max+'"':'')+' step="'+(f.step||'any')+'" inputmode="decimal"'+(f.ro?' readonly tabindex="-1"':'')+'>';}
+    else {ctl=lbl+'<input type="'+f.t+'"'+a+(f.t==='email'?' autocomplete="email"':'')+'>';}
+  }
+  return '<div class="field'+(full||f.t==='textarea'?' full':'')+'" data-id="'+id+'"'+(f.show?' hidden':'')+'>'+ctl+hint+'<div class="err" id="e-'+id+'" aria-live="polite"></div></div>';
+}
+form.innerHTML = S.map(function(s){
+  return '<fieldset class="sec" id="'+s.id+'"><legend><span class="num">'+esc(s.n)+'</span>'+esc(s.t)+'<span class="si" lang="si">'+s.si+'</span></legend><div class="grid">'+s.f.map(fieldHTML).join('')+'</div></fieldset>';
+}).join('') +
+ '<div class="actions"><button type="button" class="btn" id="resetBtn">Reset form</button><button type="submit" class="btn primary">Review application</button></div>';
+$('#jump').innerHTML = S.map(function(s){return '<li><a href="#'+s.id+'" data-sec="'+s.id+'">'+esc(s.n)+' · '+esc(s.t.split(' and ')[0])+'</a></li>';}).join('');
+
+/* ---------- Dynamic behaviour ---------- */
+var paidDirty=false;
+function wrap(id){return form.querySelector('.field[data-id="'+id+'"]');}
+
+function calc(){
+  var area=num('floorArea'), km=num('distKm');
+  var proc=area*20, sscl=proc*0.025, vat=(proc+sscl)*0.18, trans=km*100, total=proc+sscl+vat+trans;
+  $('#fee-proc').textContent=fmt(proc); $('#fee-sscl').textContent=fmt(sscl);
+  $('#fee-vat').textContent=fmt(vat); $('#fee-trans').textContent=fmt(trans); $('#fee-total').textContent=fmt(total);
+  if(!paidDirty) $('#paidAmt').value = total>0 ? total.toFixed(2) : '';
+  return {proc:proc,sscl:sscl,vat:vat,trans:trans,total:total};
+}
+function sync(){
+  S.forEach(function(s){s.f.forEach(function(f){ if(f.show){var w=wrap(f.id); if(w) w.hidden=!f.show();} });});
+  $('#feeArea').value = v('floorArea');
+  calc();
+}
+function clearErr(w){ if(!w) return; w.classList.remove('invalid'); var e=w.querySelector('.err'); if(e) e.textContent=''; $$('[aria-invalid]',w).forEach(function(i){i.removeAttribute('aria-invalid');}); }
+function onChange(e){
+  if(e.target.id==='paidAmt') paidDirty=true;
+  clearErr(e.target.closest('.field'));
+  sync();
+}
+form.addEventListener('input',onChange);
+form.addEventListener('change',onChange);
+
+/* ---------- Validation ---------- */
+function setErr(f,msg){
+  var w=wrap(f.id); if(!w) return;
+  if(!msg){clearErr(w);return;}
+  w.classList.add('invalid'); $('.err',w).textContent=msg;
+  var inp=w.querySelector('input,select,textarea'); if(inp) inp.setAttribute('aria-invalid','true');
+}
+function fieldError(f){
+  var x=v(f.id);
+  if(f.req && isEmpty(f)) return f.t==='checkbox'?'You must certify this declaration':(f.t==='radio'||f.t==='select')?'Please choose an option':f.t==='file'?'Please attach a file':'This field is required';
+  if(isEmpty(f)) return '';
+  if(f.t==='number'){
+    var n=parseFloat(x);
+    if(isNaN(n)) return 'Enter a number';
+    if(n<0) return 'Must be 0 or more';
+    if(f.max!=null && n>f.max) return 'Must be '+f.max+' or less';
+  }
+  if(f.check) return f.check(x);
+  return '';
+}
+function validate(){
+  var first=null, count=0;
+  S.forEach(function(s){s.f.forEach(function(f){
+    if(f.t==='fee') return;
+    var msg = visible(f) ? fieldError(f) : '';
+    setErr(f,msg);
+    if(msg){count++; if(!first) first=f;}
+  });});
+  return {count:count, first:first};
+}
+
+/* ---------- Summary ---------- */
+function display(f){
+  var x=v(f.id);
+  if(f.t==='checkbox') return x?'Certified':'';
+  if(f.t==='file') return x.join(', ');
+  return x;
+}
+function renderSummary(){
+  var fees=calc(), html='';
+  S.forEach(function(s){
+    var rows='';
+    s.f.forEach(function(f){
+      if(!visible(f)) return;
+      if(f.t==='fee'){
+        [['Processing fee',fees.proc],['SSCL (2.5%)',fees.sscl],['VAT (18%)',fees.vat],['Transport',fees.trans],['Total payable',fees.total]].forEach(function(r){
+          rows+='<dt>'+r[0]+'</dt><dd>'+(r[0]==='Total payable'?'<strong>'+fmt(r[1])+'</strong>':fmt(r[1]))+'</dd>';
+        });
+        return;
+      }
+      var d=display(f);
+      rows+='<dt>'+esc(f.l)+'</dt><dd>'+(d===''?'<span class="none">—</span>':esc(d))+'</dd>';
+    });
+    html+='<section class="sum-sec"><h3>'+esc(s.n)+'. '+esc(s.t)+'</h3><dl class="rows">'+rows+'</dl></section>';
+  });
+  $('#sumBody').innerHTML=html;
+  $('#sumMeta').textContent='Generated '+new Date().toLocaleString()+' · Preview only — nothing has been sent anywhere.';
+}
+function showSummary(){ renderSummary(); document.body.classList.add('reviewing'); window.scrollTo({top:0,behavior:'auto'}); }
+
+form.addEventListener('submit',function(e){
+  e.preventDefault();
+  var r=validate(), b=$('#banner');
+  if(r.count){
+    b.textContent=r.count+' required '+(r.count===1?'field needs':'fields need')+' attention. Please correct the highlighted '+(r.count===1?'field':'fields')+'.';
+    b.classList.add('show');
+    var w=wrap(r.first.id);
+    w.scrollIntoView({behavior:'smooth',block:'center'});
+    var inp=w.querySelector('input,select,textarea'); if(inp) setTimeout(function(){inp.focus({preventScroll:true});},350);
+    return;
+  }
+  b.classList.remove('show');
+  showSummary();
+});
+$('#editBtn').addEventListener('click',function(){document.body.classList.remove('reviewing');window.scrollTo({top:0});});
+$('#printBtn').addEventListener('click',function(){window.print();});
+$('#resetBtn').addEventListener('click',function(){
+  if(!confirm('Clear all entered information?')) return;
+  form.reset(); paidDirty=false; $$('.field.invalid').forEach(clearErr); $('#banner').classList.remove('show'); sync();
+});
+
+/* ---------- Theme ---------- */
+var root=document.documentElement, tb=$('#themeBtn');
+function setTheme(t){root.setAttribute('data-theme',t); tb.innerHTML = t==='dark'?'&#9728; Light':'&#9790; Dark'; try{localStorage.setItem('ba-theme',t);}catch(e){}}
+var saved=null; try{saved=localStorage.getItem('ba-theme');}catch(e){}
+setTheme(saved || (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark':'light'));
+tb.addEventListener('click',function(){setTheme(root.getAttribute('data-theme')==='dark'?'light':'dark');});
+
+/* ---------- Active nav link ---------- */
+if('IntersectionObserver' in window){
+  var links={}; $$('#jump a').forEach(function(a){links[a.dataset.sec]=a;});
+  var io=new IntersectionObserver(function(es){es.forEach(function(en){
+    if(en.isIntersecting){$$('#jump a.active').forEach(function(a){a.classList.remove('active');}); var a=links[en.target.id]; if(a){a.classList.add('active'); a.scrollIntoView({block:'nearest',inline:'center'});}}
+  });},{rootMargin:'-20% 0px -70% 0px'});
+  $$('fieldset.sec').forEach(function(s){io.observe(s);});
+}
+
+sync();
+})();
+</script>
+</body>
+</html>
