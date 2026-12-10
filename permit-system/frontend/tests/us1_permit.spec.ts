@@ -31,48 +31,102 @@ async function login(page: Page, email: string) {
   await expect(page.getByTestId('current-user')).toBeVisible()
 }
 
+/** Fill every required field of the Building Application form (private land, plans attached, qualified person signed). */
+async function fillApplication(page: Page, suffix: string) {
+  await page.getByRole('radio', { name: 'New construction' }).check({ force: true })
+  await page.locator('#authority').selectOption({ index: 1 })
+  await page.locator('#f-siteAddr').fill('12 Test Road, Colombo')
+  await page.getByRole('radio', { name: 'Freehold' }).check({ force: true })
+  await page.locator('#f-deedNo').fill(`DEED-${suffix}`)
+  await page.locator('#f-curUse').selectOption('Vacant/bare land')
+  await page.locator('#f-propUse').selectOption('Residential - individual house')
+  await page.locator('#f-fullName').fill('E2E Applicant')
+  await page.locator('#f-nic').fill('199012345678')
+  await page.locator('#f-mobile').fill('0771234567')
+  await page.locator('#f-email').fill('e2e@example.lk')
+  await page.locator('#f-corrAddr').fill('12 Test Road, Colombo')
+  await page.locator('#f-landSize').fill('10')
+  await page.locator('input[name="subdiv"][value="No"]').check({ force: true })
+  await page.locator('#f-surveyNo').fill(`SP-${suffix}`)
+  await page.locator('#f-floors').fill('2')
+  await page.locator('#f-floorArea').fill('100')
+  await page.getByTestId('file-plans').setInputFiles({ name: 'plan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 e2e') })
+  await page.locator('#f-qpName').fill('E2E Architect')
+  await page.locator('#f-qpReg').fill('ARCH-1234')
+  await page.locator('#f-qpSigned').check()
+  await page.locator('#f-certify').check()
+}
+
 test.describe('Applicant intake is trilingual', () => {
   for (const lng of ['si', 'ta', 'en'] as const) {
-    test(`intake wizard renders in ${lng}`, async ({ page }) => {
+    test(`building application renders and saves in ${lng}`, async ({ page }) => {
       await login(page, 'applicant@example.lk')
       await page.getByTestId(`lang-${lng}`).click()
 
       await expect(page.getByRole('heading', { name: tr(lng, 'portal.title') })).toBeVisible()
       await page.getByTestId('new-application').click()
       await expect(page.getByRole('heading', { name: tr(lng, 'intake.title') })).toBeVisible()
+      await expect(page.getByTestId('application-form')).toBeVisible()
 
-      // Fill land details (first real authority option) and create the draft.
-      await page.locator('#authority').selectOption({ index: 1 })
-      await page.locator('#deed-no').fill('DEED-E2E-001')
-      await page.locator('#survey-no').fill('SP-E2E-001')
-      await page.locator('#extent').fill('10')
+      await fillApplication(page, `${lng}-${Date.now()}`)
+      await page.getByTestId('review-application').click()
+      await expect(page.getByTestId('application-summary')).toBeVisible()
       await page.getByTestId('create-case').click()
 
-      // Checklist arrives in the chosen language (server-localised) and fee note is shown if configured.
+      // Checklist arrives in the chosen language (server-localised); the form's uploads already satisfy part of it.
       await expect(page.getByTestId('step-documents')).toBeVisible()
       await expect(page.getByRole('heading', { name: tr(lng, 'intake.checklistTitle') })).toBeVisible()
       await expect(page.getByTestId('checklist-item').first()).toBeVisible()
 
-      // Submit gate stays closed until documents, a signed drawing and the pre-check are done.
+      // Submit gate stays closed until all mandatory documents, a signed drawing and the pre-check are done.
       await page.getByRole('button', { name: new RegExp(`5\\. ${tr(lng, 'intake.step.submit')}`) }).click()
       await expect(page.getByTestId('submit-case')).toBeDisabled()
     })
   }
 
+  test('review is blocked until required fields are filled, and errors are highlighted', async ({ page }) => {
+    await login(page, 'applicant@example.lk')
+    await page.getByTestId('new-application').click()
+    await page.getByTestId('review-application').click()
+    await expect(page.getByRole('alert').first()).toBeVisible()
+    await expect(page.getByTestId('application-summary')).toHaveCount(0)
+    await expect(page.locator('#f-certify')).toHaveAttribute('aria-invalid', 'true')
+
+    await page.locator('#f-nic').fill('12345')
+    await page.getByTestId('review-application').click()
+    await expect(page.locator('#e-nic')).toContainText(tr('en', 'intake.form.err.nic'))
+  })
+
+  test('conditional fields and the live fee estimate', async ({ page }) => {
+    await login(page, 'applicant@example.lk')
+    await page.getByTestId('new-application').click()
+    await expect(page.locator('#f-prevPlan')).toHaveCount(0)
+    await page.getByRole('radio', { name: 'Alteration' }).check({ force: true })
+    await expect(page.locator('#f-prevPlan')).toBeVisible()
+
+    await page.locator('#f-floorArea').fill('100')
+    await page.locator('#f-distKm').fill('10')
+    await expect(page.getByTestId('fee-table')).toContainText('LKR 3,419.00')
+  })
+
   test('drawing upload requires architect registration number and signature confirmation', async ({ page }) => {
     await login(page, 'applicant@example.lk')
     await page.getByTestId('new-application').click()
-    await page.locator('#authority').selectOption({ index: 1 })
-    await page.locator('#deed-no').fill('DEED-E2E-002')
-    await page.locator('#survey-no').fill('SP-E2E-002')
-    await page.locator('#extent').fill('12')
+    await fillApplication(page, `draw-${Date.now()}`)
+    await page.getByTestId('review-application').click()
     await page.getByTestId('create-case').click()
+    await expect(page.getByTestId('step-documents')).toBeVisible()
     await page.getByRole('button', { name: new RegExp(`3\\. ${tr('en', 'intake.step.drawings')}`) }).click()
 
-    await page.getByTestId('upload-drawing').setInputFiles({ name: 'plan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 e2e') })
+    // The qualified person's registration number and signature are carried over from the form.
+    await expect(page.locator('#arch-reg')).toHaveValue('ARCH-1234')
+    await page.getByTestId('upload-drawing').setInputFiles({ name: 'plan2.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 e2e') })
     const upload = page.getByTestId('upload-drawing-button')
+    await expect(upload).toBeEnabled()
+    await page.locator('#arch-reg').fill('')
     await expect(upload).toBeDisabled()
     await page.locator('#arch-reg').fill('ARCH-1234')
+    await page.getByLabel(tr('en', 'intake.architectSigned')).uncheck()
     await expect(upload).toBeDisabled()
     await page.getByLabel(tr('en', 'intake.architectSigned')).check()
     await expect(upload).toBeEnabled()

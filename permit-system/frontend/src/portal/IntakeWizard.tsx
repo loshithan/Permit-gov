@@ -2,15 +2,28 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { endpoints } from '../api/endpoints'
 import { newIdempotencyKey } from '../api/client'
-import type { Authority, ChecklistResponse, Lang, LandType } from '../api/types'
+import type { Authority, ChecklistResponse, Lang } from '../api/types'
 import { enumLabel } from '../shared/format'
 import { ErrorBanner, Field, InfoBanner, Loading, useAsync } from '../shared/ui'
 import FileInput from '../shared/FileInput'
-
-const LAND_TYPES: LandType[] = ['private', 'State permit', 'State grant']
+import { ApplicationForm, ApplicationSummary, type AuthorityOption } from './ApplicationFormView'
+import {
+  buildApplicationRecord,
+  buildCreateCaseRequest,
+  buildDrawingMeta,
+  buildUploadItems,
+  feeFor,
+  firstErrorId,
+  initialValues,
+  validate,
+  type FieldError,
+  type Files,
+  type Values,
+} from './applicationForm'
 const DRAWING_KINDS = ['ARCHITECTURAL', 'STRUCTURAL', 'SITE_PLAN']
 const NON_LA_TYPES = ['DIVISIONAL_SECRETARIAT', 'UDA', 'CLEARANCE_AGENCY']
 const STEPS = ['details', 'documents', 'drawings', 'precheck', 'submit'] as const
+const FORM_KEY = 'application-form'
 
 function authorityName(a: Authority, lang: string): string {
   const n = lang === 'si' ? a.name_si : lang === 'ta' ? a.name_ta : a.name_en
@@ -32,16 +45,15 @@ export default function IntakeWizard({ caseId: initialCaseId, onExit, onSubmitte
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
 
-  // ---- step 0: details ----
+  // ---- step 0: building application form ----
   const authorities = useAsync(() => endpoints.authorities(), [])
-  const [authorityId, setAuthorityId] = useState('')
-  const [landType, setLandType] = useState<LandType>('private')
-  const [dsId, setDsId] = useState('')
-  const [deedNo, setDeedNo] = useState('')
-  const [surveyNo, setSurveyNo] = useState('')
-  const [lotNo, setLotNo] = useState('')
-  const [extent, setExtent] = useState('')
-  const [ward, setWard] = useState('')
+  const [values, setValues] = useState<Values>(initialValues)
+  const [files, setFiles] = useState<Files>({})
+  const [errors, setErrors] = useState<Record<string, FieldError>>({})
+  const [phase, setPhase] = useState<'edit' | 'review'>('edit')
+  const [doneKeys, setDoneKeys] = useState<string[]>([])
+  const doneRef = useRef<Set<string>>(new Set())
+  const paidDirty = useRef(false)
 
   // ---- step 1: documents ----
   const [checklist, setChecklist] = useState<ChecklistResponse | null>(null)
@@ -94,12 +106,49 @@ export default function IntakeWizard({ caseId: initialCaseId, onExit, onSubmitte
     }
   }, [caseId, lang])
 
-  const laAuthorities = (authorities.data ?? []).filter((a) => !NON_LA_TYPES.includes(a.institution_type))
-  const dsAuthorities = (authorities.data ?? []).filter((a) => a.institution_type === 'DIVISIONAL_SECRETARIAT')
-  const isStateLand = landType !== 'private'
+  const toOption = (a: Authority): AuthorityOption => ({ id: a.id, name: authorityName(a, i18n.language) })
+  const laOptions = (authorities.data ?? []).filter((a) => !NON_LA_TYPES.includes(a.institution_type)).map(toOption)
+  const dsOptions = (authorities.data ?? []).filter((a) => a.institution_type === 'DIVISIONAL_SECRETARIAT').map(toOption)
 
-  const detailsValid =
-    !!authorityId && !!deedNo.trim() && !!surveyNo.trim() && Number(extent) > 0 && (!isStateLand || !!dsId)
+  const onValue = (id: string, value: string) => {
+    if (id === 'paidAmt') paidDirty.current = true
+    setValues((prev) => {
+      const next = { ...prev, [id]: value }
+      if (!paidDirty.current) {
+        const total = feeFor(next).total
+        next.paidAmt = total > 0 ? total.toFixed(2) : ''
+      }
+      return next
+    })
+    clearError(id)
+  }
+  const onFiles = (id: string, list: File[]) => {
+    setFiles((prev) => ({ ...prev, [id]: list }))
+    clearError(id)
+  }
+  const clearError = (id: string) =>
+    setErrors((prev) => {
+      if (!(id in prev)) return prev
+      const next = { ...prev }
+      delete next[id]
+      return next
+    })
+
+  const reviewApplication = () => {
+    const errs = validate(values, files)
+    setErrors(errs)
+    const first = firstErrorId(errs)
+    if (first) {
+      requestAnimationFrame(() => {
+        const el = document.querySelector<HTMLElement>(`[data-field="${first}"]`)
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        el?.querySelector<HTMLElement>('input,select,textarea')?.focus({ preventScroll: true })
+      })
+      return
+    }
+    setPhase('review')
+    window.scrollTo({ top: 0 })
+  }
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true)
@@ -113,22 +162,47 @@ export default function IntakeWizard({ caseId: initialCaseId, onExit, onSubmitte
     }
   }
 
-  const createCase = () =>
+  const uploadItems = buildUploadItems(values, files)
+  const markDone = (key: string) => {
+    doneRef.current.add(key)
+    setDoneKeys(Array.from(doneRef.current))
+  }
+
+  /** Create the draft (once) and file the application record, documents and drawings. Safe to retry after a failure. */
+  const saveDraft = () =>
     run(async () => {
-      const c = await endpoints.createCase({
-        authority_id: authorityId,
-        preferred_language: lang,
-        land_parcel: {
-          type: landType,
-          ds_authority_id: isStateLand ? dsId : null,
-          deed_or_instrument_no: deedNo.trim(),
-          survey_plan_no: surveyNo.trim(),
-          lot_no: lotNo.trim() || undefined,
-          extent_perches: Number(extent),
-          ward_or_zone: ward.trim() || undefined,
-        },
+      let id = caseId
+      if (!id) {
+        id = (await endpoints.createCase(buildCreateCaseRequest(values, lang))).id
+        setCaseId(id)
+      }
+      // Hand the professional sign-off and declared measurements on to the later steps.
+      setArchReg(values.qpReg.trim())
+      setArchSigned(values.qpSigned === 'true')
+      setEngReg(values.seName.trim() ? values.seReg.trim() : '')
+      setEngSigned(values.seName.trim() ? values.seSigned === 'true' : false)
+      setMetrics({
+        floor_area_sqm: values.floorArea, storeys: values.floors, height_m: values.height, plot_coverage_pct: values.plotCov,
+        front: values.bdFront, rear: values.bdRear, left: values.bdLeft, right: values.bdRight,
       })
-      setCaseId(c.id)
+
+      if (!doneRef.current.has(FORM_KEY)) {
+        const record = new File([JSON.stringify(buildApplicationRecord(values, files), null, 2)], 'application-form.json', { type: 'application/json' })
+        await endpoints.uploadDocument(id, 'APPLICATION_FORM', record)
+        setUploaded((u) => ({ ...u, APPLICATION_FORM: [...(u.APPLICATION_FORM ?? []), record.name] }))
+        markDone(FORM_KEY)
+      }
+      for (const it of uploadItems) {
+        if (doneRef.current.has(it.key)) continue
+        if (it.kind === 'drawing') {
+          await endpoints.uploadDrawing(id, it.file, buildDrawingMeta(values, it.drawingKind as string))
+          setDrawings((d) => [...d, `${enumLabel(t, 'drawingKind', it.drawingKind)}: ${it.file.name}`])
+        } else {
+          await endpoints.uploadDocument(id, it.docType as string, it.file)
+          setUploaded((u) => ({ ...u, [it.docType as string]: [...(u[it.docType as string] ?? []), it.file.name] }))
+        }
+        markDone(it.key)
+      }
       setStep(1)
     })
 
@@ -228,60 +302,63 @@ export default function IntakeWizard({ caseId: initialCaseId, onExit, onSubmitte
       <ErrorBanner error={error} />
 
       {step === 0 && (
-        <section className="card grid gap-3 md:grid-cols-2" data-testid="step-details">
+        <section className="space-y-4" data-testid="step-details">
           {authorities.loading && <Loading />}
-          <Field label={t('intake.authority')} htmlFor="authority">
-            <select id="authority" className="input" value={authorityId} onChange={(e) => setAuthorityId(e.target.value)}>
-              <option value="">{t('common.select')}</option>
-              {laAuthorities.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {authorityName(a, i18n.language)}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label={t('intake.landType')} htmlFor="land-type">
-            <select id="land-type" className="input" value={landType} onChange={(e) => setLandType(e.target.value as LandType)}>
-              {LAND_TYPES.map((lt) => (
-                <option key={lt} value={lt}>
-                  {enumLabel(t, 'landType', lt)}
-                </option>
-              ))}
-            </select>
-          </Field>
-          {isStateLand && (
-            <Field label={t('intake.dsAuthority')} htmlFor="ds-authority">
-              <select id="ds-authority" className="input" value={dsId} onChange={(e) => setDsId(e.target.value)}>
-                <option value="">{t('common.select')}</option>
-                {dsAuthorities.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {authorityName(a, i18n.language)}
-                  </option>
-                ))}
-              </select>
-            </Field>
+          {!caseId && phase === 'edit' && (
+            <>
+              {Object.keys(errors).length > 0 && (
+                <ErrorBanner error={t('intake.form.errorsBanner', { count: Object.keys(errors).length })} />
+              )}
+              <ApplicationForm values={values} files={files} errors={errors} laOptions={laOptions} dsOptions={dsOptions} onValue={onValue} onFiles={onFiles} />
+              <div className="flex justify-end">
+                <button type="button" className="btn btn-primary" onClick={reviewApplication} data-testid="review-application">
+                  {t('intake.form.review')}
+                </button>
+              </div>
+            </>
           )}
-          <Field label={isStateLand ? t('intake.instrumentNo') : t('intake.deedNo')} htmlFor="deed-no">
-            <input id="deed-no" className="input" value={deedNo} onChange={(e) => setDeedNo(e.target.value)} />
-          </Field>
-          <Field label={t('intake.surveyPlanNo')} htmlFor="survey-no">
-            <input id="survey-no" className="input" value={surveyNo} onChange={(e) => setSurveyNo(e.target.value)} />
-          </Field>
-          <Field label={t('intake.lotNo')} htmlFor="lot-no">
-            <input id="lot-no" className="input" value={lotNo} onChange={(e) => setLotNo(e.target.value)} />
-          </Field>
-          <Field label={t('intake.extentPerches')} htmlFor="extent">
-            <input id="extent" type="number" min="0" step="0.01" className="input" value={extent} onChange={(e) => setExtent(e.target.value)} />
-          </Field>
-          <Field label={t('intake.wardZone')} htmlFor="ward">
-            <input id="ward" className="input" value={ward} onChange={(e) => setWard(e.target.value)} />
-          </Field>
-          <div className="md:col-span-2">
-            <button type="button" className="btn btn-primary" disabled={!detailsValid || busy || !!caseId} onClick={() => void createCase()} data-testid="create-case">
-              {t('intake.createDraft')}
-            </button>
-            {caseId && <p className="mt-2 text-sm text-green-700">{t('intake.draftCreated')}</p>}
-          </div>
+          {(caseId || phase === 'review') && (
+            <>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 className="font-semibold">{t('intake.form.summaryTitle')}</h2>
+                  <p className="text-sm text-slate-600">{t('intake.form.summaryNote')}</p>
+                </div>
+                <div className="flex flex-wrap gap-2 print:hidden">
+                  {!caseId && (
+                    <button type="button" className="btn" onClick={() => setPhase('edit')} data-testid="edit-application">
+                      {t('intake.form.edit')}
+                    </button>
+                  )}
+                  <button type="button" className="btn" onClick={() => window.print()}>
+                    {t('intake.form.print')}
+                  </button>
+                </div>
+              </div>
+              <ApplicationSummary values={values} files={files} laOptions={laOptions} dsOptions={dsOptions} />
+              <div className="card space-y-2 print:hidden">
+                <h3 className="font-semibold">{t('intake.form.uploadProgress')}</h3>
+                <ul className="space-y-1 text-sm" data-testid="upload-progress">
+                  {[{ key: FORM_KEY, label: 'application-form.json' }, ...uploadItems].map((it) => (
+                    <li key={it.key} className={doneKeys.includes(it.key) ? 'text-green-700' : 'text-slate-600'}>
+                      <span aria-hidden>{doneKeys.includes(it.key) ? '✓' : '·'}</span> {it.label}
+                    </li>
+                  ))}
+                </ul>
+                <div className="flex items-center gap-3">
+                  <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void saveDraft()} data-testid="create-case">
+                    {caseId ? t('intake.form.retry') : t('intake.createDraft')}
+                  </button>
+                  {caseId && (
+                    <button type="button" className="btn" onClick={() => setStep(1)}>
+                      {t('intake.form.continue')}
+                    </button>
+                  )}
+                  {caseId && <span className="text-sm text-green-700">{t('intake.draftCreated')}</span>}
+                </div>
+              </div>
+            </>
+          )}
         </section>
       )}
 

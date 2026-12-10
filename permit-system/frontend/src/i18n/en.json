@@ -228,7 +228,7 @@
   "intake": {
     "title": "Building permit application",
     "step": {
-      "details": "Land details",
+      "details": "Application form",
       "documents": "Documents",
       "drawings": "Drawings",
       "precheck": "Pre-check",
@@ -284,7 +284,38 @@
     },
     "professional": "Professional registration",
     "confirmStatement": "I confirm that the information and documents are correct, and that the architect (and engineer where applicable) have signed the drawings.",
-    "submit": "Submit application"
+    "submit": "Submit application",
+    "form": {
+      "jump": "Jump to section",
+      "requiredNote": "Fields marked * are required. Some fields appear only when they apply to your answers.",
+      "review": "Review application",
+      "edit": "Edit application",
+      "print": "Print",
+      "summaryTitle": "Application summary",
+      "summaryNote": "Check the details below. Nothing is submitted to the authority until the last step.",
+      "errorsBanner": "{{count}} required field(s) need attention. Please correct the highlighted fields.",
+      "uploadProgress": "Application record, documents and drawings",
+      "retry": "Retry upload",
+      "continue": "Continue to documents",
+      "feeProcessing": "Processing fee (floor area × LKR 20)",
+      "feeSscl": "SSCL (2.5% of processing fee)",
+      "feeVat": "VAT (18% of processing fee + SSCL)",
+      "feeTransport": "Transport (km × LKR 100)",
+      "feeTotal": "Total payable",
+      "feeEstimateNote": "This is an estimate. The fee confirmed by the authority is shown in the documents step.",
+      "err": {
+        "required": "This field is required",
+        "choose": "Please choose an option",
+        "attach": "Please attach a file",
+        "certify": "You must certify this declaration",
+        "nic": "Enter 9 digits followed by V or X, or 12 digits",
+        "email": "Enter a valid email address",
+        "phone": "Enter a valid phone number",
+        "number": "Enter a number",
+        "negative": "Must be 0 or more",
+        "max": "Must be {{max}} or less"
+      }
+    }
   },
   "tracker": {
     "draft": "Draft application",

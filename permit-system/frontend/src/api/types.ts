@@ -35,6 +35,8 @@ export type LandType = 'private' | 'State permit' | 'State grant'
 export interface CreateCaseRequest {
   authority_id: string
   preferred_language: Lang
+  /** Optional applicant profile stored on the applicant record (NIC/phone are encrypted server-side). */
+  applicant?: { full_name?: string; nic?: string; phone?: string }
   land_parcel: {
     type: LandType
     ds_authority_id?: string | null
