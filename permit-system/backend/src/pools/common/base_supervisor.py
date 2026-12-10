@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import logging
 import re
 import uuid
 from collections.abc import Callable
@@ -23,6 +24,8 @@ from ...llm.provider import assert_no_vertex_ai, get_model
 from ...workspace.port import WorkspacePort, get_workspace
 from .contracts import ActionOut, CallbackEnvelope, Citation, HandoverPackage, JobModel, canonical, sign
 from .extractors import Extractor, get_extractor
+
+log = logging.getLogger(__name__)
 
 PROHIBITED_NEXT_STATES = {
     E.CaseState.APPROVED, E.CaseState.REJECTED, E.CaseState.PERMIT_ISSUED, E.CaseState.COC_ISSUED,
@@ -172,7 +175,14 @@ class PoolSupervisor:
         ctx = PoolContext(job, engine, self.workspace, self.extractor)
         specialists = self.plan(job)
         if get_settings().llm_mode == "live":
-            self._run_live(self.build_adk_agent(job, specialists, ctx), specialists)
+            try:
+                self._run_live(self.build_adk_agent(job, specialists, ctx), specialists)
+            except ProhibitedActionError:
+                raise
+            except Exception as e:  # noqa: BLE001 - provider overload / outage must not strand the case
+                # The model only orchestrates: every specialist is deterministic code, so the job still completes.
+                log.warning("%s: live supervisor unavailable (%s); running specialists directly",
+                            self.supervisor_name, type(e).__name__)
             missing = [sp.name for sp in specialists if sp.name not in ctx.prior]
             for sp in specialists:  # tools the model skipped are executed deterministically
                 if sp.name in missing:

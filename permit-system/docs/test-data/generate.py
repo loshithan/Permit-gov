@@ -279,7 +279,9 @@ def build() -> None:
         folder.mkdir(parents=True)
 
     # ---- positive: one consistent application, plus harder-but-still-valid forms of the same documents
-    shutil.copyfile(SRC / "mock_deed.pdf", POS / "deed_1842_clean.pdf")
+    # The mock deed names the buyer with a placeholder NIC; the positive deed must carry the applicant's number,
+    # otherwise the intake identity check (correctly) reports a mismatch.
+    deed(POS / "deed_1842_clean.pdf", swaps={"MOCK-NIC-002": APPLICANT["nic"]})
     rasterise(POS / "deed_1842_clean.pdf", POS / "deed_1842_scanned.pdf", dpi=130, tilt=0.6)
     survey_plan(POS / "survey_plan_4821_lot07.jpg")
     survey_plan(POS / "survey_plan_4821_lot07_extent_in_sqm.jpg", extent="158.1 square metres (0.0158 Ha)",
@@ -296,12 +298,13 @@ def build() -> None:
     drawing(POS / "architectural_drawing_single_storey.pdf")
 
     # ---- negative: each file breaks exactly one thing against the good application
-    deed(NEG / "deed_1842_mortgaged.pdf", mortgage=True)
-    deed(NEG / "deed_1843_wrong_deed_number.pdf", swaps={"No. 1842": "No. 1843"})
+    shutil.copyfile(SRC / "mock_deed.pdf", NEG / "deed_1842_nic_differs_from_applicant.pdf")
+    deed(NEG / "deed_1842_mortgaged.pdf", swaps={"MOCK-NIC-002": APPLICANT["nic"]}, mortgage=True)
+    deed(NEG / "deed_1843_wrong_deed_number.pdf", swaps={"No. 1842": "No. 1843", "MOCK-NIC-002": APPLICANT["nic"]})
     deed(NEG / "deed_1842_different_owner.pdf", swaps={"KASUN": "RUWAN", "FERNANDO": "DE SILVA", "MOCK-NIC-002": "MOCK-NIC-009"})
-    deed(NEG / "deed_1842_different_lot_and_plan.pdf", swaps={"Lot 07": "Lot 12", "4821": "5310"})
-    deed(NEG / "deed_1842_different_extent.pdf", swaps={"Six Decimal Two Five": "Nine Decimal Five Zero", "(A0-R0-P6.25)": "(A0-R0-P9.50)"})
-    rasterise(SRC / "mock_deed.pdf", NEG / "deed_1842_unreadable_scan.pdf", dpi=60, blur=3.2, scale=0.35, noise=9000, tilt=2.5)
+    deed(NEG / "deed_1842_different_lot_and_plan.pdf", swaps={"Lot 07": "Lot 12", "4821": "5310", "MOCK-NIC-002": APPLICANT["nic"]})
+    deed(NEG / "deed_1842_different_extent.pdf", swaps={"Six Decimal Two Five": "Nine Decimal Five Zero", "(A0-R0-P6.25)": "(A0-R0-P9.50)", "MOCK-NIC-002": APPLICANT["nic"]})
+    rasterise(POS / "deed_1842_clean.pdf", NEG / "deed_1842_unreadable_scan.pdf", dpi=60, blur=3.2, scale=0.35, noise=9000, tilt=2.5)
 
     survey_plan(NEG / "survey_plan_4821_wrong_lot.jpg", lot="08")
     survey_plan(NEG / "survey_plan_4999_wrong_plan_number.jpg", plan_no="4999")

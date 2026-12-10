@@ -8,6 +8,7 @@
  * Output: docs/demo-recordings/<clip>.webm plus cue-sheet.md with a timestamp for every step.
  * Uses the specimen documents in docs/test-data. Each run creates real cases in the database.
  */
+import { execSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
@@ -68,6 +69,18 @@ async function endClip(c: Clip) {
 }
 
 const wait = (page: Page, ms: number) => page.waitForTimeout(ms)
+/** Local recording aid: has the intake pre-check of the newest case completed? (reads the dev database) */
+function precheckDone(): boolean {
+  try {
+    const out = execSync(
+      `docker compose exec -T postgres psql -U permit -d permit -t -A -c "select count(*) from agent_actions where agent_name='completeness_agent' and case_id=(select id from cases order by created_at desc limit 1)"`,
+      { cwd: ROOT, encoding: 'utf8', timeout: 20_000, stdio: ['ignore', 'pipe', 'ignore'] },
+    )
+    return Number(out.trim()) > 0
+  } catch {
+    return true // cannot tell: do not hold the recording
+  }
+}
 async function show(loc: Locator) {
   await loc.evaluate((el) => el.scrollIntoView({ behavior: 'smooth', block: 'center' }))
   await loc.page().waitForTimeout(650)
@@ -213,16 +226,31 @@ async function applicantJourney(c: Clip, s: Scenario): Promise<string> {
   cue(c, 'Save and continue: draft created, documents and drawings uploaded')
   await click(page.getByTestId('create-case'), 800)
   await expect(page.getByTestId('step-documents')).toBeVisible({ timeout: 120_000 })
+  // Request the pre-check first, then walk through the other steps while it runs in the background.
+  await wait(page, 1200)
+  await click(page.getByRole('button', { name: /^4\. / }), 1000)
+  cue(c, 'Pre-check requested: it runs in the background')
+  await click(page.getByTestId('run-precheck'), 3000)
+  await click(page.getByRole('button', { name: /^2\. / }), 1500)
   cue(c, 'Documents step: the checklist is already satisfied from the form')
-  await wait(page, 2500)
-  await page.mouse.wheel(0, 500)
-  await wait(page, 1800)
+  await wait(page, 4000)
+  for (let i = 0; i < 3; i++) {
+    await page.mouse.wheel(0, 260)
+    await wait(page, 3200)
+  }
+  await page.mouse.wheel(0, -900)
+  await wait(page, 1500)
   await click(page.getByRole('button', { name: /^3\. / }), 1800)
   cue(c, 'Drawings step: plan and architect sign-off carried over')
+  await wait(page, 5000)
+  await page.mouse.wheel(0, 300)
+  await wait(page, 5000)
+  await page.mouse.wheel(0, -300)
+  await click(page.getByRole('button', { name: /^4\. / }), 1500)
+  cue(c, 'Back on the pre-check step')
+  // Move on once the pre-check has really finished (the applicant screen does not show its result).
+  for (let i = 0; i < 30 && !precheckDone(); i++) await wait(page, 3000)
   await wait(page, 1500)
-  await click(page.getByRole('button', { name: /^4\. / }), 1000)
-  cue(c, 'Pre-check requested')
-  await click(page.getByTestId('run-precheck'), 2500)
   await click(page.getByRole('button', { name: /^5\. / }), 1500)
   cue(c, 'Submit step: all checks green, applicant confirms and submits')
   await wait(page, 1500)
@@ -237,9 +265,11 @@ async function applicantJourney(c: Clip, s: Scenario): Promise<string> {
 }
 
 /** Off camera: the authorised officer confirms the fee (no screen exists) and the review is prepared. */
-async function toInspection(page: Page, ref: string) {
+async function toInspection(browser: Browser, ref: string) {
   const H = (e: string) => ({ Authorization: `Bearer dev:${e}` })
-  const api = page.request
+  const ctx = await browser.newContext() // not recorded
+  const page = await ctx.newPage()
+  const api = ctx.request
   let id = ''
   for (let i = 0; i < 20 && !id; i++) {
     const list = (await (await api.get('/api/v1/cases', { headers: H('la.auth@example.lk') })).json()) as { id: string; case_ref?: string; state: string }[]
@@ -255,6 +285,7 @@ async function toInspection(page: Page, ref: string) {
     status = (await api.get(`/api/v1/cases/${id}/document-review`, { headers: H('la.tech@example.lk') })).status()
   }
   expect(status, 'review prepared').toBe(200)
+  await ctx.close()
 }
 
 async function officerOpens(c: Clip, ref: string) {
@@ -316,8 +347,8 @@ test('positive: clean application, approved through inspection', async ({ browse
     deed: POS('deed_1842_clean.pdf'), survey: POS('survey_plan_4821_lot07.jpg'), nic: POS('nic_kasun_fernando.png'),
     drawing: POS('architectural_drawing_single_storey.pdf'), front: '4', rear: '3',
   })
-  await toInspection(a.page, ref)
   await endClip(a)
+  await toInspection(browser, ref)
 
   const o = await startClip(browser, '02-positive-officer', 'Positive demo, part 2: the technical officer reviews and passes the inspection')
   await officerOpens(o, ref)
@@ -390,8 +421,8 @@ test('negative: application with problems, caught at the officer review', async 
     deed: NEG('deed_1842_mortgaged.pdf'), survey: NEG('survey_plan_4821_no_road_access.jpg'), nic: POS('nic_kasun_fernando.png'),
     drawing: NEG('architectural_drawing_setback_violation.pdf'), front: '1', rear: '0.5',
   })
-  await toInspection(a.page, ref)
   await endClip(a)
+  await toInspection(browser, ref)
 
   const o = await startClip(browser, '05-negative-officer', 'Negative demo, part 3: the technical officer sees the failures with their evidence')
   await officerOpens(o, ref)

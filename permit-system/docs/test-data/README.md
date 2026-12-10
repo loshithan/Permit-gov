@@ -31,7 +31,7 @@ gave the stated result. Supporting documents were not run individually.
 
 | File | Use as | Expected | Verified |
 |---|---|---|---|
-| `deed_1842_clean.pdf` | Deed (copy of the original) | Autofills deed 1842, lot 07, plan 4821, 6.25 perches, address. Review: number matches, no encumbrance | Yes |
+| `deed_1842_clean.pdf` | Deed (the original with the buyer's NIC set to the applicant's number) | Autofills deed 1842, lot 07, plan 4821, 6.25 perches, address. Review: number matches, no encumbrance | Yes |
 | `deed_1842_scanned.pdf` | Deed as an image-only scan | Same as the clean deed, read from the image | Yes |
 | `survey_plan_4821_lot07.jpg` | Survey plan | Autofills plan 4821, lot 07, 6.25 perches, surveyor, date, GN division. Review: all five survey questions pass | Yes |
 | `survey_plan_4821_lot07_extent_in_sqm.jpg` | Survey plan with the extent in square metres | Same result; extent still resolves to 6.25 perches | Yes |
@@ -45,6 +45,7 @@ gave the stated result. Supporting documents were not run individually.
 
 | File | What is wrong | Expected | Verified |
 |---|---|---|---|
+| `deed_1842_nic_differs_from_applicant.pdf` | The original mock deed: buyer's NIC is the placeholder `MOCK-NIC-002` | Intake pre-check: **NIC mismatch** on the deed; the officer review's identity question fails | Yes (seen on a full run) |
 | `deed_1842_mortgaged.pdf` | Deed records an undischarged mortgage | Review: "free of encumbrance" **fails**, quoting the mortgage clause | Yes |
 | `deed_1843_wrong_deed_number.pdf` | Deed number is 1843 | Autofill shows a conflict if 1842 was typed; review: deed number **fails** (mismatch) | Yes (reads 1843) |
 | `deed_1842_different_owner.pdf` | Land transferred to RUWAN DE SILVA | Intake pre-check: identity mismatch. Autofill and the deed review questions do not catch this | Reads as a normal deed; intake result not verified |

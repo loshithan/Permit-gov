@@ -216,3 +216,20 @@ def test_ruleset_questions_replace_the_defaults_and_malformed_ones_are_dropped()
               {"id": "Q-NOCHECK", "text": {"en": "?"}}, "nonsense"]
     good, source, rejected = questions_from({"officer_questions": custom})
     assert [q["id"] for q in good] == ["Q-1"] and source == "ruleset" and rejected == ["Q-BAD", "Q-NOCHECK", "?"]
+
+
+def test_live_supervisor_outage_falls_back_to_the_deterministic_specialists(env, monkeypatch):
+    """A model overload while the supervisor orchestrates must not strand the case mid-pipeline."""
+    from src.config import get_settings
+    from src.orchestrator import dispatcher
+    from src.pools.common import base_supervisor as B
+
+    def overloaded(*a, **k):
+        raise RuntimeError("503 UNAVAILABLE: model overloaded")
+
+    get_settings().llm_mode = "live"
+    monkeypatch.setattr(B, "get_extractor", lambda mode, model: MockExtractor())
+    monkeypatch.setattr(B.PoolSupervisor, "build_adk_agent", overloaded)
+    dispatcher.reset_supervisors()
+    cid = _at_inspection(env)
+    assert _review(env, cid)["counts"]["PASS"] >= 6
