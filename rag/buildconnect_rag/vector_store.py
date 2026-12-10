@@ -54,6 +54,10 @@ class ChromaVectorStore:
         )
         return cls(collection)
 
+    def count(self) -> int:
+        """Number of indexed entries (0 means nothing has been ingested yet)."""
+        return int(self._collection.count())
+
     def upsert_chunks(self, chunks: Iterable[Chunk], embedder: EmbeddingProvider) -> int:
         records: list[tuple[str, Chunk, str]] = []
         for chunk in chunks:
