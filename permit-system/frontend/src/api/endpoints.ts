@@ -4,6 +4,7 @@ import type {
   CaseDetail,
   CaseDocument,
   CaseSummary,
+  DocumentReview,
   ChecklistResponse,
   CreateCaseRequest,
   DrawingUpload,
@@ -60,6 +61,7 @@ export const endpoints = {
     api.post<PoolJobReceipt>(`/cases/${caseId}/intake/run-precheck`, { idempotency_key }),
   submit: (caseId: string, req: HumanSubmitGateRequest) =>
     api.post<CaseSummary>(`/cases/${caseId}/submit`, req),
+  documentReview: (caseId: string) => api.get<DocumentReview>(`/cases/${caseId}/document-review`),
   handover: (caseId: string) => api.get<HandoverPackage>(`/cases/${caseId}/handover`),
   decide: (caseId: string, req: RecordHumanDecisionRequest) =>
     api.post<HumanDecisionResponse>(`/cases/${caseId}/decisions`, req),

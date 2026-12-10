@@ -260,6 +260,8 @@ export interface InspectionFindingsRequest {
   checklist_results: Record<string, unknown>
   photo_document_ids: string[]
   deviations?: Deviation[]
+  /** Technical Officer's confirm / override of the document & regulation review answers. */
+  question_reviews?: QuestionReview[]
   notes: string
   idempotency_key: string
 }
@@ -304,4 +306,80 @@ export interface OcrResult {
   model_id: string
   legibility: number
   fields: Record<string, OcrFieldResult>
+}
+
+// ---- Technical Officer document & regulation review (GET /cases/{id}/document-review) ----
+export type ReviewStatus = 'PASS' | 'FAIL' | 'NEEDS_OFFICER'
+
+export interface ReviewDocEvidence {
+  document_id: string
+  doc_type: string
+  excerpt?: string | null
+  page?: number | null
+}
+
+export interface ReviewRuleEvidence {
+  rule_id?: string | null
+  clause?: string | null
+  required_value?: unknown
+  proposed_value?: unknown
+  status?: string | null
+}
+
+export interface ReviewPassage {
+  text?: string | null
+  document_title?: string | null
+  authority?: string | null
+  section_number?: string | null
+  section_title?: string | null
+  page_number?: number | null
+  page_end?: number | null
+  source_url?: string | null
+  version?: string | null
+  verification_status?: string | null
+  needs_review?: boolean | null
+  relevance_score?: number | null
+}
+
+export interface ReviewRegulationEvidence {
+  available: boolean
+  /** NOT_CONFIGURED | UNAVAILABLE | NO_PASSAGES_INDEXED | null */
+  reason?: string | null
+  passages: ReviewPassage[]
+  /** True unless at least one verified, non-flagged passage was found. */
+  insufficient_evidence: boolean
+}
+
+export interface ReviewQuestion {
+  question_id: string
+  text: Record<string, string>
+  check: string
+  status: ReviewStatus
+  reason: string
+  answer?: string | null
+  expected?: string | null
+  confidence: number
+  document_evidence: ReviewDocEvidence[]
+  rule_evidence: ReviewRuleEvidence[]
+  regulation_evidence?: ReviewRegulationEvidence | null
+}
+
+/** The officer's confirm (agrees) or override per question; an override needs a note of at least 10 characters. */
+export interface QuestionReview {
+  question_id: string
+  agrees: boolean
+  note: string
+}
+
+export interface DocumentReview {
+  case_id: string
+  generated_at?: string
+  model_id?: string | null
+  ruleset_version?: string | null
+  /** "ruleset" when the authority published its own questions, "default" otherwise. */
+  question_source?: string | null
+  confidence?: number | null
+  counts?: Partial<Record<ReviewStatus, number>>
+  questions: ReviewQuestion[]
+  officer_reviews: QuestionReview[]
 }
