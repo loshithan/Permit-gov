@@ -91,6 +91,11 @@ def findings(case_id: uuid.UUID, inspection_id: uuid.UUID, body: dict[str, Any],
     return commit_and_relay(s, service.record_findings(s, p, service.get_case(s, case_id), inspection_id, body))
 
 
+@router.get("/cases/{case_id}/document-review")
+def document_review(case_id: uuid.UUID, p: Principal = Depends(current_principal), s: Session = Depends(session_dep)):
+    return service.document_review(s, p, service.get_case(s, case_id))
+
+
 @router.get("/cases/{case_id}/permit.pdf")
 def permit_pdf(case_id: uuid.UUID, p: Principal = Depends(current_principal), s: Session = Depends(session_dep)):
     from ..workspace.port import get_workspace

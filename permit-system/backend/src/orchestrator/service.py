@@ -753,6 +753,48 @@ def _check_clearances(s: Session, case: M.Case) -> None:
 
 
 # ------------------------------------------------------------------ inspections
+REVIEW_ROLES = {E.Role.LA_TECHNICAL_OFFICER, E.Role.LA_AUTHORISED_OFFICER, E.Role.UDA_DIRECTOR}
+
+
+def document_review(s: Session, p: Principal, case: M.Case) -> dict[str, Any]:
+    """Latest document & regulation review prepared for the Technical Officer (advisory; role- and visibility-scoped)."""
+    rbac.require_view(p, case, "document_review")
+    if p.role not in REVIEW_ROLES:
+        raise rbac.deny(p, "document_review", case.id, f"role {p.role.value} may not view the document review")
+    act = slices.latest_actions(s, case.id).get("document_review_agent")
+    if act is None:
+        raise err(404, "NO_REVIEW", "no document review has been prepared for this case yet")
+    visible = {str(d.id) for d in s.scalars(select(M.Document).filter_by(case_id=case.id)) if rbac.doc_visible(p, d)}
+    out = act.outputs_json or {}
+    questions = [{**q, "document_evidence": [e for e in q.get("document_evidence", []) if e.get("document_id") in visible]}
+                 for q in out.get("questions", [])]
+    insp = s.scalars(select(M.Inspection).filter_by(case_id=case.id, inspection_type=E.InspectionType.PRE_PERMIT_SITE)
+                     .order_by(M.Inspection.scheduled_start.desc())).first()
+    return {"case_id": str(case.id), "generated_at": act.created_at.isoformat(), "model_id": act.model_id,
+            "ruleset_version": act.ruleset_version, "question_source": out.get("question_source"),
+            "confidence": float(act.confidence_score) if act.confidence_score is not None else None,
+            "counts": out.get("counts", {}), "questions": questions,
+            "officer_reviews": ((insp.officer_findings or {}).get("question_reviews", []) if insp else [])}
+
+
+def _question_reviews(raw: Any) -> list[dict[str, Any]]:
+    """The officer's confirm / override per review question. Overriding the system's answer needs a reason."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise err(422, "VALIDATION", "question_reviews must be a list")
+    out = []
+    for r in raw:
+        if not isinstance(r, dict) or not isinstance(r.get("question_id"), str) or not isinstance(r.get("agrees"), bool):
+            raise err(422, "VALIDATION", "each question review needs question_id and agrees (true/false)")
+        note = str(r.get("note") or "").strip()
+        if not r["agrees"] and len(note) < 10:
+            raise err(422, "RATIONALE_REQUIRED",
+                      f"a note of at least 10 characters is required when overriding the answer to {r['question_id']}")
+        out.append({"question_id": r["question_id"], "agrees": r["agrees"], "note": note})
+    return out
+
+
 def record_findings(s: Session, p: Principal, case: M.Case, inspection_id: uuid.UUID, req: dict[str, Any]) -> dict[str, Any]:
     prev = idem_check(s, req["idempotency_key"], "findings")
     if prev:
@@ -780,9 +822,10 @@ def record_findings(s: Session, p: Principal, case: M.Case, inspection_id: uuid.
         raise err(422, "RATIONALE_REQUIRED", "notes of at least 10 characters are required when issues/deviations are found")
     if outcome == E.InspectionOutcome.DEVIATIONS_FOUND and not req.get("deviations"):
         raise err(422, "DEVIATIONS_REQUIRED", "list the deviations")
+    reviews = _question_reviews(req.get("question_reviews"))
     insp.officer_findings = {"checklist_results": req.get("checklist_results", {}),
                              "photo_document_ids": req.get("photo_document_ids", []),
-                             "deviations": req.get("deviations", []), "notes": notes}
+                             "deviations": req.get("deviations", []), "notes": notes, "question_reviews": reviews}
     insp.outcome, insp.completed_at, insp.officer_id = outcome, clock.now(), uuid.UUID(p.id)
     if pre:
         before = case.state

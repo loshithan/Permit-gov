@@ -238,9 +238,11 @@ def case_detail(s: Session, p: Principal, case: M.Case) -> dict[str, Any]:
                               "conditions_text": c.conditions_text}
                              for c in s.scalars(select(M.Clearance).filter_by(case_id=case.id))]
     out["inspections"] = [] if p.role == E.Role.DS_LAND_OFFICER else [
-        {"id": str(i.id), "type": i.inspection_type.value, "outcome": i.outcome.value,
+        {"id": str(i.id), "type": i.inspection_type.value, "inspection_type": i.inspection_type.value,
+         "outcome": i.outcome.value,
          "scheduled_start": i.scheduled_start.isoformat() if i.scheduled_start else None,
-         "checklist_template": i.checklist_template, "findings": i.officer_findings}
+         "checklist_template": i.checklist_template, "findings": i.officer_findings,
+         "officer_findings": i.officer_findings}
         for i in s.scalars(select(M.Inspection).filter_by(case_id=case.id))]
     return out
 

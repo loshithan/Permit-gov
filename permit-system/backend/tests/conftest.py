@@ -16,7 +16,7 @@ from tests.helpers import Env
 @pytest.fixture()
 def env():
     reset_settings(database_url="sqlite://", auth_mode="dev", workspace_mode="mock", llm_mode="mock",
-                   pool_dispatch_mode="inline", pool_hmac_secret="test-secret")
+                   pool_dispatch_mode="inline", pool_hmac_secret="test-secret", regulation_rag_url="")
     db.init_engine("sqlite://", create_schema=True)
     ws = MockWorkspace()
     set_workspace(ws)

@@ -1,6 +1,7 @@
 """Generic ARQ worker factory. Each pool is an independently scalable deployment reading its own queue."""
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from ...config import get_settings
@@ -16,8 +17,10 @@ def make_worker_settings(name: str, supervisor_cls: type[PoolSupervisor]) -> typ
 
     async def process_job(ctx: dict[str, Any], job: dict[str, Any]) -> dict[str, Any]:
         sup = ctx.setdefault("supervisor", supervisor_cls())
-        env = sup.handle(job)  # idempotent: orchestrator de-duplicates on idempotency_key
-        return post_callback(env)
+        # Supervisors are synchronous (and, in live mode, start their own event loop for the ADK runner), so they
+        # must run off ARQ's loop: calling them inline raised "asyncio.run() cannot be called from a running event loop".
+        env = await asyncio.to_thread(sup.handle, job)  # idempotent: orchestrator de-duplicates on idempotency_key
+        return await asyncio.to_thread(post_callback, env)
 
     class WorkerSettings:
         # explicit name: the dispatcher enqueues "process_job"; ARQ would otherwise register the qualified local name
