@@ -18,7 +18,7 @@ class Settings:
     workspace_mode: str = field(default_factory=lambda: _env("WORKSPACE_MODE", "mock"))  # mock | google
     llm_mode: str = field(default_factory=lambda: _env("LLM_MODE", "mock"))  # mock | live
     llm_provider: str = field(default_factory=lambda: _env("LLM_PROVIDER", "gemini"))  # gemini | litellm
-    llm_model: str = field(default_factory=lambda: _env("LLM_MODEL", "gemini-2.5-flash"))
+    llm_model: str = field(default_factory=lambda: _env("LLM_MODEL", "gemini-3.5-flash-lite"))
     pool_dispatch_mode: str = field(default_factory=lambda: _env("POOL_DISPATCH_MODE", "queue"))  # inline | queue
     pool_hmac_secret: str = field(default_factory=lambda: _env("POOL_HMAC_SECRET", "dev-only-change-me"))
     orchestrator_url: str = field(default_factory=lambda: _env("ORCHESTRATOR_URL", "http://localhost:8000"))

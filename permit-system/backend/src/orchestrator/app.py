@@ -42,8 +42,8 @@ def create_app() -> FastAPI:
     app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("CORS_ORIGINS", "http://localhost:5173").split(","),
                        allow_methods=["*"], allow_headers=["*"], allow_credentials=True)
 
-    from . import routes_admin, routes_coc, routes_lifecycle, routes_permit
-    for r in (routes_permit.router, routes_coc.router, routes_lifecycle.router, routes_admin.router):
+    from . import routes_admin, routes_coc, routes_lifecycle, routes_ocr, routes_permit
+    for r in (routes_permit.router, routes_coc.router, routes_lifecycle.router, routes_admin.router, routes_ocr.router):
         app.include_router(r, prefix="/api/v1")
 
     @app.exception_handler(HTTPException)

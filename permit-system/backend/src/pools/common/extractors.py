@@ -8,9 +8,14 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from typing import Any, Protocol
 
 from ...llm.provider import assert_no_vertex_ai
+from .form_ocr import build_prompt
+
+FORM_OCR_ATTEMPTS = 3
+_RETRYABLE = {429, 500, 502, 503, 504}
 
 
 class Extractor(Protocol):
@@ -18,6 +23,7 @@ class Extractor(Protocol):
 
     def inspect_document(self, data: bytes, mime: str, doc_type: str) -> dict[str, Any]: ...
     def extract_drawing_metrics(self, data: bytes, mime: str) -> dict[str, Any]: ...
+    def extract_form_fields(self, data: bytes, mime: str, doc_type: str) -> dict[str, Any]: ...
 
 
 def _sidecar(data: bytes) -> dict[str, Any] | None:
@@ -43,11 +49,15 @@ class MockExtractor:
         return {"metrics": sc.get("extracted_metrics"), "resolution_ok": bool(sc.get("resolution_ok", True)),
                 "scale_bar": bool(sc.get("scale_bar", True))}
 
+    def extract_form_fields(self, data: bytes, mime: str, doc_type: str) -> dict[str, Any]:
+        sc = _sidecar(data) or {}
+        return {"legibility": float(sc.get("legibility", 0.95)), "fields": sc.get("form_fields", {})}
+
 
 class GeminiExtractor:
     """Live extraction. PII is not echoed into prompts beyond what the document itself contains."""
 
-    def __init__(self, model: str = "gemini-2.5-flash"):
+    def __init__(self, model: str = "gemini-3.5-flash-lite"):
         assert_no_vertex_ai()
         from google import genai
 
@@ -82,6 +92,18 @@ class GeminiExtractor:
             "\"storeys\":..,\"height_m\":..,\"plot_coverage_pct\":..,\"setbacks_m\":{\"front\":..,\"rear\":..,"
             "\"left\":..,\"right\":..}}, \"resolution_ok\": bool, \"scale_bar\": bool}. Null when unreadable."))
         return out
+
+    def extract_form_fields(self, data: bytes, mime: str, doc_type: str) -> dict[str, Any]:
+        # Interactive call: ride out brief provider overload (429 / 5xx) with a short backoff.
+        prompt = build_prompt(doc_type)
+        for attempt in range(1, FORM_OCR_ATTEMPTS + 1):
+            try:
+                return self._ask(data, mime, prompt)
+            except Exception as e:  # noqa: BLE001
+                if attempt == FORM_OCR_ATTEMPTS or getattr(e, "code", None) not in _RETRYABLE:
+                    raise
+                time.sleep(1.5 * attempt)
+        raise AssertionError("unreachable")
 
 
 def get_extractor(mode: str, model: str) -> Extractor:
